@@ -159,18 +159,33 @@
     text-align: center; margin: 4px 0 4px; font-weight: 800; font-size: 1.1rem; color: var(--gold);
   }
   .case-desc { text-align: center; color: var(--muted); font-size: .88rem; margin: 0 0 12px; }
+  /* 揭曉時間線：對決框出現 0.15s → 勝方色條彈出 0.55s → 結果文字 1.2s → 休息回復／勝負 */
   .duel {
+    position: relative; overflow: hidden;
     border: 1px solid var(--line); background: #fffdf8; border-radius: 12px; padding: 10px; margin-bottom: 10px;
-    animation: pop .45s both; animation-delay: calc(var(--i) * .45s + .15s);
+    animation: pop .45s .15s both;
   }
+  .duel.decisive { animation: pop .45s .15s both, bump .3s ease-out 1.05s; }
+  .duel > :not(.fill) { position: relative; z-index: 1; }
+  .fill {
+    position: absolute; top: 0; bottom: 0; width: 100%; z-index: 0;
+    animation: grow .6s cubic-bezier(.34, 1.56, .64, 1) .55s both;
+  }
+  .fill.half { width: 50%; }
+  .fill.A { left: 0; background: var(--A-soft); transform-origin: left center; }
+  .fill.B { right: 0; background: var(--B-soft); transform-origin: right center; }
+  @keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  @keyframes bump { 50% { transform: scale(1.025); } }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .duel-result, .duel-effects { animation: fadeUp .35s ease 1.2s both; }
   .duel-line { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
   .team { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
   .team.right { justify-content: flex-end; }
   .chip {
     display: inline-flex; align-items: baseline; gap: 3px; padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: .9rem;
   }
-  .chip.A { background: var(--A-soft); color: var(--A); }
-  .chip.B { background: var(--B-soft); color: var(--B); }
+  .chip.A { background: var(--A-soft); color: var(--A); border: 1px solid #b4c3dc; }
+  .chip.B { background: var(--B-soft); color: var(--B); border: 1px solid #e2b8b1; }
   .chip small { font-weight: 500; opacity: .8; }
   .vs { font-weight: 900; color: var(--muted); text-align: center; }
   .vs .sums { display: block; font-size: 1.15rem; color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -181,11 +196,11 @@
   .duel-effects { text-align: center; font-size: .85rem; color: var(--muted); }
   .recover {
     font-size: .88rem; color: var(--ok); text-align: center; margin-top: 6px;
-    animation: pop .45s both; animation-delay: calc(var(--i) * .45s + .15s);
+    animation: pop .45s 1.45s both;
   }
   .gameover {
     text-align: center; font-size: 1.5rem; font-weight: 900; margin-top: 10px; letter-spacing: .1em;
-    animation: pop .5s both; animation-delay: calc(var(--i) * .45s + .25s);
+    animation: pop .5s 1.6s both;
   }
   @keyframes pop {
     from { opacity: 0; transform: translateY(8px) scale(.97); }
@@ -206,7 +221,7 @@
     .btn-sm { padding: 3px 8px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .duel, .recover, .gameover { animation: none; }
+    .duel, .duel.decisive, .fill, .duel-result, .duel-effects, .recover, .gameover { animation: none; }
   }
 </style>
 </head>
@@ -760,22 +775,25 @@ var HorseEngine = (function () {
       '<div class="pick-row B"><b>' + esc(fullName('B')) + '</b>：' + (pB.own + 1) + '號 → 對 甲 ' + (pB.target + 1) + '號</div>' +
       '</div>' +
       '<div class="case-badge serif">' + cs.title + '</div><p class="case-desc">' + cs.desc + '</p>';
-    rep.duels.forEach(function (d, k) {
-      html += '<div class="duel" style="--i:' + k + '">' +
+    rep.duels.forEach(function (d) {
+      // 勝方色條由自己那邊彈出並填滿；平手時雙方各填一半
+      var fill = d.result === 'tie'
+        ? '<div class="fill half A"></div><div class="fill half B"></div>'
+        : '<div class="fill ' + d.result + '"></div>';
+      html += '<div class="duel' + (d.result === 'tie' ? '' : ' decisive') + '">' + fill +
         '<div class="duel-line"><div class="team">' + teamHTML('A', d.A) + '</div>' +
         '<div class="vs">VS<span class="sums">' + d.sumA + ' : ' + d.sumB + '</span></div>' +
         '<div class="team right">' + teamHTML('B', d.B) + '</div></div>' +
         '<div class="duel-result">' + duelResultText(d) + '</div>' +
         '<div class="duel-effects">' + duelEffects(d) + '</div></div>';
     });
-    var n = rep.duels.length;
     var rec = [];
     ['A', 'B'].forEach(function (side) {
       rep.recovered[side].forEach(function (i) { rec.push(horseLabel(side, i)); });
     });
-    if (rec.length) html += '<div class="recover" style="--i:' + n + '">休息回復 +1：' + rec.join('、') + '</div>';
+    if (rec.length) html += '<div class="recover">休息回復 +1：' + rec.join('、') + '</div>';
     if (rep.winner) {
-      html += '<div class="gameover serif" style="--i:' + n + '">' + winnerText(rep.winner) + '</div>' +
+      html += '<div class="gameover serif">' + winnerText(rep.winner) + '</div>' +
         '<div class="actions"><button class="btn primary" type="button" data-act="again" data-focus>再玩一次</button>' +
         '<button class="btn" type="button" data-act="close">查看盤面</button>' +
         '<button class="btn" type="button" data-act="menu">返回選單</button></div>';
