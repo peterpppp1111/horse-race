@@ -25,6 +25,8 @@
 node --test tests/engine.test.mjs
 ```
 
+`perfect.js` 是整個遊戲完全解出後的局面價值表，由 `node tools/build-perfect.mjs` 產生（約 1 分鐘）。修改規則後要重新產生。
+
 ## 電腦 AI
 
 - **簡單**：隨機出招。

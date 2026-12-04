@@ -199,3 +199,35 @@ test('大師 AI 明顯勝過簡單 AI', () => {
   console.log(`大師 ${master} 勝 / 簡單 ${easy} 勝 / 和 ${draw}`);
   assert.ok(master > easy * 2, `master=${master} easy=${easy}`);
 });
+
+test('完美表：開局價值為 0，對稱局面互為相反數', async () => {
+  globalThis.window = {};
+  await import(new URL('../perfect.js', import.meta.url));
+  E.setPerfectTable(globalThis.window.HORSE_PERFECT);
+  const s = E.newGame();
+  assert.equal(E.perfectValue(s), 0);
+  // 第一回合殺掉對方 5 號而不失馬 = 必勝
+  const won = E.resolveRound(s, p(2, 5), p(5, 4)).state;
+  assert.ok(E.perfectValue(won) > 0.95);
+  // 換邊看同一局面，價值相反
+  const swapped = E.cloneState(won);
+  [swapped.horses.A, swapped.horses.B] = [swapped.horses.B, swapped.horses.A];
+  assert.equal(E.perfectValue(swapped), -E.perfectValue(won));
+});
+
+test('完美 AI 明顯勝過困難 AI，且所有局面都在表內', () => {
+  let perfect = 0, hard = 0, draw = 0;
+  for (let g = 0; g < 100; g++) {
+    let s = E.newGame();
+    const ps = g % 2 ? 'A' : 'B';
+    while (!s.winner) {
+      const a = E.aiPick(s, 'A', ps === 'A' ? 'perfect' : 'hard');
+      const b = E.aiPick(s, 'B', ps === 'B' ? 'perfect' : 'hard');
+      s = E.resolveRound(s, a, b).state;
+      E.perfectValue(s); // 表缺局面時會拋出錯誤
+    }
+    if (s.winner === 'draw') draw++; else if (s.winner === ps) perfect++; else hard++;
+  }
+  console.log(`完美 ${perfect} 勝 / 困難 ${hard} 勝 / 和 ${draw}`);
+  assert.ok(perfect > hard * 1.5, `perfect=${perfect} hard=${hard}`);
+});

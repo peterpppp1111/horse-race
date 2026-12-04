@@ -39,6 +39,7 @@
     position: sticky; top: 0; z-index: 5;
   }
   header h1 { margin: 0; font-size: 1.35rem; letter-spacing: .15em; }
+  .secret-title { -webkit-user-select: none; user-select: none; }
   header h1 .seal {
     display: inline-block; background: var(--A); color: #fff; font-size: .7rem;
     padding: 1px 5px; border-radius: 3px; margin-left: 6px; letter-spacing: .05em; vertical-align: middle;
@@ -210,7 +211,7 @@
 </head>
 <body>
 <header>
-  <h1 class="serif">孫臏賽馬<span class="seal">戰國</span></h1>
+  <h1 class="serif secret-title">孫臏賽馬<span class="seal">戰國</span></h1>
   <div class="hdr-right">
     <span id="roundLabel"></span>
     <button class="btn-sm" id="btnRules" type="button">規則</button>
@@ -219,7 +220,7 @@
 </header>
 
 <main id="menu">
-  <h2 class="title serif">孫臏賽馬</h2>
+  <h2 class="title serif secret-title">孫臏賽馬</h2>
   <p class="sub">雙方同時暗中出招 · 以己之馬，擊敵之馬</p>
   <div class="menu-btns">
     <button class="btn primary" type="button" data-start="pvp">雙人同機對戰</button>
@@ -410,8 +411,9 @@ var HorseEngine = (function () {
   }
 
   // 依機率抽一招；去掉極小機率的招式，避免抽中雜訊
-  function sample(options, probs, rng) {
-    var cut = probs.map(function (p) { return p < 0.03 ? 0 : p; });
+  function sample(options, probs, rng, minProb) {
+    if (minProb === undefined) minProb = 0.03;
+    var cut = probs.map(function (p) { return p < minProb ? 0 : p; });
     var tot = cut.reduce(function (a, b) { return a + b; }, 0);
     if (tot <= 0) { cut = probs; tot = 1; }
     var r = rng() * tot, last = 0;
@@ -449,12 +451,40 @@ var HorseEngine = (function () {
     return v;
   }
 
+  // 完美：整個遊戲已預先完全解出（tools/build-perfect.mjs → perfect.js），
+  // 這裡只需查表取得每個下一局面的精確價值。
+  var perfectTable = null;
+  function setPerfectTable(t) { perfectTable = t; }
+  function hasPerfectTable() { return !!perfectTable; }
+  function sideKey(s, side) {
+    return s.horses[side].map(function (h) { return h.alive ? String.fromCharCode(107 + h.power) : '.'; }).join('');
+  }
+  function perfectValue(s) {          // 對甲的價值：+1 必勝、−1 必敗
+    if (s.winner) return s.winner === 'A' ? 1 : s.winner === 'B' ? -1 : 0;
+    var ka = sideKey(s, 'A'), kb = sideKey(s, 'B');
+    if (ka === kb) return 0;          // 雙方完全對稱
+    var v = ka < kb ? perfectTable[ka + kb] : perfectTable[kb + ka];
+    if (v === undefined) throw new Error('完美表缺少局面 ' + ka + kb);
+    return (ka < kb ? v : -v) / 1000;
+  }
+
   function aiPick(s, side, level, rng) {
     rng = rng || Math.random;
     var mine = legalPicks(s, side);
     if (level === 'easy' || mine.length === 1) return mine[Math.floor(rng() * mine.length)];
     var pa = legalPicks(s, 'A'), pb = legalPicks(s, 'B');
     var M;
+    if (level === 'perfect') {
+      try {
+        M = pa.map(function (p) {
+          return pb.map(function (q) { return perfectValue(resolveRound(s, p, q).state); });
+        });
+        var ps = solveZeroSum(M, 5000);
+        return sample(mine, side === 'A' ? ps.x : ps.y, rng, 0.005);
+      } catch (e) {
+        level = 'master';             // 沒有表（或表有缺漏）時退回大師
+      }
+    }
     if (level === 'master') {
       var depth = masterDepth(s), memo = new Map();
       M = pa.map(function (p) {
@@ -472,7 +502,8 @@ var HorseEngine = (function () {
   return {
     other: other, newGame: newGame, cloneState: cloneState, aliveIdx: aliveIdx,
     legalPicks: legalPicks, isLegal: isLegal, planDuels: planDuels, resolveRound: resolveRound,
-    evaluate: evaluate, solveZeroSum: solveZeroSum, masterDepth: masterDepth, aiPick: aiPick
+    evaluate: evaluate, solveZeroSum: solveZeroSum, masterDepth: masterDepth, aiPick: aiPick,
+    sideKey: sideKey, setPerfectTable: setPerfectTable, hasPerfectTable: hasPerfectTable, perfectValue: perfectValue
   };
 })();
 /* ENGINE-END */
@@ -501,7 +532,7 @@ var HorseEngine = (function () {
     log: []
   };
 
-  var LEVEL_NAMES = { easy: '簡單', hard: '困難', master: '大師' };
+  var LEVEL_NAMES = { easy: '簡單', hard: '困難', master: '大師', perfect: '完美' };
   function short(side) { return side === 'A' ? '甲' : '乙'; }
   function fullName(side) {
     if (ui.mode === 'ai') return side === 'A' ? '甲（你）' : '乙（電腦·' + LEVEL_NAMES[ui.level] + '）';
@@ -794,6 +825,36 @@ var HorseEngine = (function () {
       return '<li>' + lines.join('<br>') + '</li>';
     }).reverse().join('');
   }
+
+  // ---------------- 隱藏的完美級：連按標題 5 次 ----------------
+  var titleClicks = 0, titleTimer = null;
+  function onTitleClick() {
+    titleClicks++;
+    clearTimeout(titleTimer);
+    titleTimer = setTimeout(function () { titleClicks = 0; }, 1500);
+    if (titleClicks >= 5) { titleClicks = 0; unlockPerfect(); }
+  }
+  function unlockPerfect() {
+    var inGame = ui.phase !== 'menu' && ui.phase !== 'over';
+    if (inGame && !confirm('進入完美級？目前的對局會放棄。')) return;
+    loadPerfect(function (ok) {
+      if (!ok) { alert('無法載入完美策略檔（perfect.js）。'); return; }
+      startGame('ai-perfect');
+    });
+  }
+  function loadPerfect(cb) {
+    if (E.hasPerfectTable()) { cb(true); return; }
+    openModal('<div class="handoff"><p class="big serif">完美</p><p>正在載入完美策略…</p></div>', true);
+    var sc = document.createElement('script');
+    sc.src = 'perfect.js';
+    sc.onload = function () {
+      closeModal();
+      if (window.HORSE_PERFECT) { E.setPerfectTable(window.HORSE_PERFECT); cb(true); } else cb(false);
+    };
+    sc.onerror = function () { closeModal(); cb(false); };
+    document.head.appendChild(sc);
+  }
+  document.querySelectorAll('.secret-title').forEach(function (el) { el.addEventListener('click', onTitleClick); });
 
   // ---------------- 事件 ----------------
   document.addEventListener('click', function (e) {
