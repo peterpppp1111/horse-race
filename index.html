@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>孫臏賽馬</title>
+<style>
+  :root {
+    --paper: #f4efe4;
+    --paper-2: #ebe3d2;
+    --ink: #2b2620;
+    --muted: #6f665a;
+    --line: #cfc4ae;
+    --A: #b8322a;       /* 甲：朱 */
+    --A-soft: #f3d9d4;
+    --B: #2c4a7a;       /* 乙：靛 */
+    --B-soft: #d6e0ef;
+    --gold: #a87a1c;
+    --ok: #3f7a3a;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+    line-height: 1.5;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .hidden { display: none !important; }
+  .serif { font-family: "Songti TC", "Noto Serif TC", "PMingLiU", serif; }
+
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 10px 16px; border-bottom: 2px solid var(--ink);
+    background: var(--paper-2);
+    position: sticky; top: 0; z-index: 5;
+  }
+  header h1 { margin: 0; font-size: 1.35rem; letter-spacing: .15em; }
+  header h1 .seal {
+    display: inline-block; background: var(--A); color: #fff; font-size: .7rem;
+    padding: 1px 5px; border-radius: 3px; margin-left: 6px; letter-spacing: .05em; vertical-align: middle;
+  }
+  .hdr-right { display: flex; align-items: center; gap: 6px; }
+  #roundLabel { font-weight: 600; margin-right: 4px; white-space: nowrap; }
+  .btn-sm {
+    background: transparent; border: 1px solid var(--ink); border-radius: 8px; padding: 3px 10px; font-size: .9rem;
+  }
+
+  main { max-width: 760px; margin: 0 auto; padding: 14px 12px 40px; }
+
+  /* ---------- menu ---------- */
+  #menu { text-align: center; padding-top: 36px; }
+  #menu .title { font-size: 2.6rem; letter-spacing: .3em; margin: 0 0 4px; padding-left: .3em; }
+  #menu .sub { color: var(--muted); margin: 0 0 28px; }
+  .menu-btns { display: grid; gap: 12px; max-width: 320px; margin: 0 auto; }
+  .btn {
+    border: 2px solid var(--ink); background: #fffdf8; border-radius: var(--radius);
+    padding: 12px 16px; font-size: 1.05rem; font-weight: 600;
+    transition: transform .08s ease, background .15s;
+  }
+  .btn:active { transform: translateY(1px); }
+  .btn.primary { background: var(--ink); color: var(--paper); }
+  .btn.red { background: var(--A); border-color: var(--A); color: #fff; }
+  .btn:disabled { opacity: .35; cursor: not-allowed; }
+  .menu-note { color: var(--muted); font-size: .85rem; margin-top: 22px; }
+
+  /* ---------- board ---------- */
+  .side {
+    border: 1px solid var(--line); border-radius: var(--radius); padding: 10px;
+    background: #fffaf0;
+  }
+  .side.turn-A { box-shadow: 0 0 0 3px var(--A-soft); border-color: var(--A); }
+  .side.turn-B { box-shadow: 0 0 0 3px var(--B-soft); border-color: var(--B); }
+  .side-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+  .side-name { font-weight: 700; font-size: 1.05rem; }
+  .side-name .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+  #sideA .dot { background: var(--A); }
+  #sideB .dot { background: var(--B); }
+  .side-count { color: var(--muted); font-size: .9rem; }
+  .cards { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+
+  .card {
+    position: relative; border: 2px solid var(--line); border-radius: 10px; background: #fff;
+    padding: 6px 2px 8px; min-height: 92px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
+    transition: transform .1s ease, box-shadow .15s, border-color .15s;
+  }
+  .card.A { border-color: #e2b8b1; }
+  .card.B { border-color: #b4c3dc; }
+  .card .num { font-size: .8rem; color: var(--muted); }
+  .card .pow { font-size: 2rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .card.A .pow { color: var(--A); }
+  .card.B .pow { color: var(--B); }
+  .card .base { font-size: .75rem; color: var(--muted); }
+  .card .tag {
+    position: absolute; top: -9px; right: -6px; font-size: .68rem; font-weight: 700;
+    background: var(--gold); color: #fff; border-radius: 999px; padding: 0 6px;
+  }
+  .card.dead { background: #ece7dc; border-style: dashed; border-color: #bdb4a3; }
+  .card.dead .pow, .card.dead .base, .card.dead .num { opacity: .22; }
+  .card.dead::after {
+    content: "陣亡"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-weight: 900; font-size: 1.1rem; color: #8a2a22; letter-spacing: .15em;
+    transform: rotate(-12deg);
+  }
+  .card.selectable:hover { transform: translateY(-2px); box-shadow: 0 4px 10px rgba(0,0,0,.12); }
+  .card:disabled { cursor: default; }
+  .card.sel-own { box-shadow: 0 0 0 3px var(--gold); border-color: var(--gold); transform: translateY(-3px); }
+  .card.sel-target { box-shadow: 0 0 0 3px var(--ink); border-color: var(--ink); transform: translateY(-3px); }
+  .card .mark {
+    position: absolute; bottom: -10px; left: 50%; transform: translateX(-50%);
+    font-size: .68rem; font-weight: 700; color: #fff; border-radius: 999px; padding: 0 7px; white-space: nowrap;
+  }
+  .card.sel-own .mark { background: var(--gold); }
+  .card.sel-target .mark { background: var(--ink); }
+
+  #controls {
+    margin: 12px 0; padding: 12px; border-radius: var(--radius); background: var(--paper-2);
+    text-align: center;
+  }
+  #prompt { margin: 0 0 4px; font-weight: 700; }
+  #selection { margin: 0 0 10px; color: var(--muted); min-height: 1.5em; }
+  #controls .btn { min-width: 160px; }
+
+  details#logBox { margin-top: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: #fffaf0; }
+  details#logBox summary { padding: 10px 12px; font-weight: 700; cursor: pointer; }
+  #log { margin: 0; padding: 0 14px 12px 34px; font-size: .9rem; }
+  #log li { margin-bottom: 8px; }
+  #log .empty { list-style: none; margin-left: -20px; color: var(--muted); }
+
+  /* ---------- overlay ---------- */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(30, 25, 18, .55); z-index: 20;
+    display: flex; align-items: center; justify-content: center; padding: 16px;
+  }
+  .overlay.opaque { background: var(--ink); }
+  .modal {
+    background: var(--paper); border-radius: 16px; max-width: 560px; width: 100%;
+    max-height: calc(100vh - 32px); overflow-y: auto; padding: 20px 18px;
+    box-shadow: 0 12px 40px rgba(0,0,0,.35);
+  }
+  .modal h2 { margin: 0 0 12px; text-align: center; letter-spacing: .1em; }
+  .modal .actions { display: flex; gap: 10px; justify-content: center; margin-top: 18px; flex-wrap: wrap; }
+  .handoff { text-align: center; padding: 26px 10px; }
+  .handoff .big { font-size: 1.8rem; font-weight: 800; margin: 0 0 8px; }
+  .handoff p { color: var(--muted); }
+
+  .picks { display: grid; gap: 4px; margin-bottom: 12px; font-size: .95rem; }
+  .pick-row { padding: 6px 10px; border-radius: 8px; }
+  .pick-row.A { background: var(--A-soft); }
+  .pick-row.B { background: var(--B-soft); }
+  .case-badge {
+    text-align: center; margin: 4px 0 4px; font-weight: 800; font-size: 1.1rem; color: var(--gold);
+  }
+  .case-desc { text-align: center; color: var(--muted); font-size: .88rem; margin: 0 0 12px; }
+  .duel {
+    border: 1px solid var(--line); background: #fffdf8; border-radius: 12px; padding: 10px; margin-bottom: 10px;
+    animation: pop .45s both; animation-delay: calc(var(--i) * .45s + .15s);
+  }
+  .duel-line { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
+  .team { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .team.right { justify-content: flex-end; }
+  .chip {
+    display: inline-flex; align-items: baseline; gap: 3px; padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: .9rem;
+  }
+  .chip.A { background: var(--A-soft); color: var(--A); }
+  .chip.B { background: var(--B-soft); color: var(--B); }
+  .chip small { font-weight: 500; opacity: .8; }
+  .vs { font-weight: 900; color: var(--muted); text-align: center; }
+  .vs .sums { display: block; font-size: 1.15rem; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .duel-result { margin-top: 8px; text-align: center; font-weight: 700; }
+  .duel-result .win-A { color: var(--A); }
+  .duel-result .win-B { color: var(--B); }
+  .duel-result .tie { color: var(--gold); }
+  .duel-effects { text-align: center; font-size: .85rem; color: var(--muted); }
+  .recover {
+    font-size: .88rem; color: var(--ok); text-align: center; margin-top: 6px;
+    animation: pop .45s both; animation-delay: calc(var(--i) * .45s + .15s);
+  }
+  .gameover {
+    text-align: center; font-size: 1.5rem; font-weight: 900; margin-top: 10px; letter-spacing: .1em;
+    animation: pop .5s both; animation-delay: calc(var(--i) * .45s + .25s);
+  }
+  @keyframes pop {
+    from { opacity: 0; transform: translateY(8px) scale(.97); }
+    to { opacity: 1; transform: none; }
+  }
+
+  .rules h3 { margin: 16px 0 6px; font-size: 1rem; }
+  .rules ul, .rules ol { margin: 0; padding-left: 22px; }
+  .rules li { margin-bottom: 4px; }
+  .rules .ex { background: #fffdf8; border-left: 3px solid var(--gold); padding: 6px 10px; margin: 6px 0; font-size: .9rem; }
+
+  @media (max-width: 480px) {
+    header h1 { font-size: 1.1rem; letter-spacing: .08em; }
+    header h1 .seal { display: none; }
+    .cards { gap: 5px; }
+    .card { min-height: 82px; }
+    .card .pow { font-size: 1.65rem; }
+    .btn-sm { padding: 3px 8px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .duel, .recover, .gameover { animation: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1 class="serif">孫臏賽馬<span class="seal">戰國</span></h1>
+  <div class="hdr-right">
+    <span id="roundLabel"></span>
+    <button class="btn-sm" id="btnRules" type="button">規則</button>
+    <button class="btn-sm hidden" id="btnMenu" type="button">選單</button>
+  </div>
+</header>
+
+<main id="menu">
+  <h2 class="title serif">孫臏賽馬</h2>
+  <p class="sub">雙方同時暗中出招 · 以己之馬，擊敵之馬</p>
+  <div class="menu-btns">
+    <button class="btn primary" type="button" data-start="pvp">雙人同機對戰</button>
+    <button class="btn" type="button" data-start="ai-easy">對戰電腦（簡單）</button>
+    <button class="btn red" type="button" data-start="ai-hard">對戰電腦（困難）</button>
+    <button class="btn" type="button" id="btnRules2">遊戲規則</button>
+  </div>
+  <p class="menu-note">每人五匹馬，戰力 1 至 5。每回合指定自己一匹馬，對決對方一匹馬。</p>
+</main>
+
+<main id="game" class="hidden">
+  <section class="side" id="sideB">
+    <div class="side-head"><span class="side-name"></span><span class="side-count"></span></div>
+    <div class="cards"></div>
+  </section>
+
+  <section id="controls">
+    <p id="prompt"></p>
+    <p id="selection"></p>
+    <button class="btn primary" id="btnConfirm" type="button" disabled>確認出招</button>
+  </section>
+
+  <section class="side" id="sideA">
+    <div class="side-head"><span class="side-name"></span><span class="side-count"></span></div>
+    <div class="cards"></div>
+  </section>
+
+  <details id="logBox">
+    <summary>戰報</summary>
+    <ol id="log"></ol>
+  </details>
+</main>
+
+<div id="overlay" class="overlay hidden"><div class="modal" id="modal" role="dialog" aria-modal="true"></div></div>
+
+<script>
+/* ENGINE-START */
+var HorseEngine = (function () {
+  'use strict';
+  var SIDES = ['A', 'B'];
+  function other(side) { return side === 'A' ? 'B' : 'A'; }
+
+  function newGame() {
+    function mk() { return [1, 2, 3, 4, 5].map(function (b) { return { base: b, power: b, alive: true }; }); }
+    return { round: 1, winner: null, horses: { A: mk(), B: mk() } };
+  }
+
+  function cloneState(s) {
+    function cp(list) { return list.map(function (h) { return { base: h.base, power: h.power, alive: h.alive }; }); }
+    return { round: s.round, winner: s.winner, horses: { A: cp(s.horses.A), B: cp(s.horses.B) } };
+  }
+
+  function aliveIdx(s, side) {
+    var r = [];
+    s.horses[side].forEach(function (h, i) { if (h.alive) r.push(i); });
+    return r;
+  }
+
+  function legalPicks(s, side) {
+    var res = [];
+    aliveIdx(s, side).forEach(function (o) {
+      aliveIdx(s, other(side)).forEach(function (t) { res.push({ own: o, target: t }); });
+    });
+    return res;
+  }
+
+  function isLegal(s, side, p) {
+    if (!p) return false;
+    var mine = s.horses[side][p.own], theirs = s.horses[other(side)][p.target];
+    return !!(mine && mine.alive && theirs && theirs.alive);
+  }
+
+  // pA: 甲 {own: 甲的馬, target: 乙的馬}; pB: 乙 {own: 乙的馬, target: 甲的馬}
+  function planDuels(pA, pB) {
+    var a1 = pA.own, b1 = pA.target, b2 = pB.own, a2 = pB.target;
+    var sameA = a1 === a2, sameB = b1 === b2;
+    if (sameA && sameB) return { caseType: 2, duels: [{ A: [a1], B: [b1] }] };
+    if (sameA) return { caseType: 3, duels: [{ A: [a1], B: [b1, b2] }] };
+    if (sameB) return { caseType: 3, duels: [{ A: [a1, a2], B: [b1] }] };
+    return { caseType: 1, duels: [{ A: [a1], B: [b1] }, { A: [a2], B: [b2] }] };
+  }
+
+  function resolveRound(s, pA, pB) {
+    if (s.winner) throw new Error('遊戲已結束');
+    if (!isLegal(s, 'A', pA)) throw new Error('甲的選擇不合法');
+    if (!isLegal(s, 'B', pB)) throw new Error('乙的選擇不合法');
+    var next = cloneState(s);
+    var plan = planDuels(pA, pB);
+    var fought = { A: {}, B: {} };
+
+    // 所有對決都以回合開始時的戰力計算
+    var duels = plan.duels.map(function (d) {
+      var team = {};
+      SIDES.forEach(function (side) {
+        team[side] = d[side].map(function (i) {
+          fought[side][i] = true;
+          return { idx: i, power: s.horses[side][i].power };
+        });
+      });
+      var sumA = team.A.reduce(function (t, h) { return t + h.power; }, 0);
+      var sumB = team.B.reduce(function (t, h) { return t + h.power; }, 0);
+      var result = sumA > sumB ? 'A' : sumB > sumA ? 'B' : 'tie';
+      return { A: team.A, B: team.B, sumA: sumA, sumB: sumB, result: result };
+    });
+
+    duels.forEach(function (d) {
+      SIDES.forEach(function (side) {
+        d[side].forEach(function (h) {
+          var horse = next.horses[side][h.idx];
+          if (d.result === side) horse.power -= 1;   // 勝：疲勞 -1（無下限）
+          else horse.alive = false;                  // 敗或平手：陣亡
+        });
+      });
+    });
+
+    // 沒出戰的存活馬回復 1，上限為基礎戰力
+    var recovered = { A: [], B: [] };
+    SIDES.forEach(function (side) {
+      next.horses[side].forEach(function (h, i) {
+        if (h.alive && !fought[side][i] && h.power < h.base) {
+          h.power += 1;
+          recovered[side].push(i);
+        }
+      });
+    });
+
+    var aliveA = aliveIdx(next, 'A').length, aliveB = aliveIdx(next, 'B').length;
+    next.winner = aliveA === 0 && aliveB === 0 ? 'draw' : aliveA === 0 ? 'B' : aliveB === 0 ? 'A' : null;
+    next.round = s.round + 1;
+
+    return {
+      state: next,
+      report: {
+        round: s.round,
+        picks: { A: { own: pA.own, target: pA.target }, B: { own: pB.own, target: pB.target } },
+        caseType: plan.caseType,
+        duels: duels,
+        recovered: recovered,
+        winner: next.winner
+      }
+    };
+  }
+
+  // ---------------- 電腦 AI ----------------
+  function horseValue(h) { return h.alive ? 4 + 0.6 * h.base + 0.4 * h.power : 0; }
+
+  function evaluate(s, side) {
+    if (s.winner) return s.winner === side ? 1000 : s.winner === 'draw' ? 0 : -1000;
+    function sum(sd) { return s.horses[sd].reduce(function (t, h) { return t + horseValue(h); }, 0); }
+    return sum(side) - sum(other(side));
+  }
+
+  // 同時出招 = 零和矩陣博弈；用 regret matching+ 求近似混合策略（行玩家取最大）
+  function solveZeroSum(M, iters) {
+    iters = iters || 1500;
+    var n = M.length, m = M[0].length, i, j, t;
+    var rR = new Array(n).fill(0), cR = new Array(m).fill(0);
+    var rSum = new Array(n).fill(0), cSum = new Array(m).fill(0);
+    function strat(reg) {
+      var pos = 0, k, p = new Array(reg.length);
+      for (k = 0; k < reg.length; k++) { p[k] = reg[k] > 0 ? reg[k] : 0; pos += p[k]; }
+      for (k = 0; k < reg.length; k++) p[k] = pos > 0 ? p[k] / pos : 1 / reg.length;
+      return p;
+    }
+    var rowU = new Array(n), colU = new Array(m);
+    for (t = 1; t <= iters; t++) {
+      var x = strat(rR), y = strat(cR), v = 0;
+      for (i = 0; i < n; i++) {
+        var u = 0;
+        for (j = 0; j < m; j++) u += M[i][j] * y[j];
+        rowU[i] = u; v += x[i] * u;
+      }
+      for (j = 0; j < m; j++) {
+        var w = 0;
+        for (i = 0; i < n; i++) w -= M[i][j] * x[i];
+        colU[j] = w;
+      }
+      for (i = 0; i < n; i++) { rR[i] = Math.max(0, rR[i] + rowU[i] - v); rSum[i] += t * x[i]; }
+      for (j = 0; j < m; j++) { cR[j] = Math.max(0, cR[j] + colU[j] + v); cSum[j] += t * y[j]; }
+    }
+    var tot = rSum.reduce(function (a, b) { return a + b; }, 0);
+    return rSum.map(function (q) { return q / tot; });
+  }
+
+  function aiPick(s, side, level, rng) {
+    rng = rng || Math.random;
+    var mine = legalPicks(s, side);
+    if (level !== 'hard' || mine.length === 1) return mine[Math.floor(rng() * mine.length)];
+    var theirs = legalPicks(s, other(side));
+    var M = mine.map(function (p) {
+      return theirs.map(function (q) {
+        var r = side === 'A' ? resolveRound(s, p, q) : resolveRound(s, q, p);
+        return evaluate(r.state, side);
+      });
+    });
+    var probs = solveZeroSum(M);
+    // 去掉極小機率的招式，避免抽中雜訊
+    var cut = probs.map(function (p) { return p < 0.03 ? 0 : p; });
+    var tot = cut.reduce(function (a, b) { return a + b; }, 0);
+    if (tot <= 0) { cut = probs; tot = 1; }
+    var r = rng() * tot;
+    var last = 0;
+    for (var k = 0; k < cut.length; k++) {
+      if (cut[k] <= 0) continue;
+      last = k;
+      r -= cut[k];
+      if (r <= 0) return mine[k];
+    }
+    return mine[last];
+  }
+
+  return {
+    other: other, newGame: newGame, cloneState: cloneState, aliveIdx: aliveIdx,
+    legalPicks: legalPicks, isLegal: isLegal, planDuels: planDuels, resolveRound: resolveRound,
+    evaluate: evaluate, solveZeroSum: solveZeroSum, aiPick: aiPick
+  };
+})();
+/* ENGINE-END */
+</script>
+
+<script>
+(function () {
+  'use strict';
+  var E = HorseEngine;
+  var $ = function (sel) { return document.querySelector(sel); };
+
+  var CASES = {
+    1: { title: '情況一：各自對決', desc: '四匹馬各不相同，分開兩場計算。' },
+    2: { title: '情況二：正面對決', desc: '雙方選了同一對馬，合併為一場。' },
+    3: { title: '情況三：合力對決', desc: '有一匹馬重疊：牠單獨迎戰，對方兩匹馬戰力相加。' }
+  };
+
+  var ui = {
+    mode: null,        // 'pvp' | 'ai'
+    level: null,       // 'easy' | 'hard'
+    state: null,
+    phase: 'menu',     // 'pick' | 'handoff' | 'reveal' | 'over'
+    chooser: 'A',
+    picks: { A: null, B: null },
+    sel: { own: null, target: null },
+    log: []
+  };
+
+  function short(side) { return side === 'A' ? '甲' : '乙'; }
+  function fullName(side) {
+    if (ui.mode === 'ai') return side === 'A' ? '甲（你）' : '乙（電腦·' + (ui.level === 'hard' ? '困難' : '簡單') + '）';
+    return short(side);
+  }
+  function horseLabel(side, i) { return short(side) + ' ' + (i + 1) + '號'; }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  // ---------------- 流程 ----------------
+  function startGame(kind) {
+    ui.mode = kind === 'pvp' ? 'pvp' : 'ai';
+    ui.level = kind === 'ai-hard' ? 'hard' : kind === 'ai-easy' ? 'easy' : null;
+    ui.state = E.newGame();
+    ui.log = [];
+    $('#menu').classList.add('hidden');
+    $('#game').classList.remove('hidden');
+    $('#btnMenu').classList.remove('hidden');
+    beginRound();
+  }
+
+  function beginRound() {
+    ui.picks = { A: null, B: null };
+    beginPick('A');
+  }
+
+  function beginPick(side) {
+    ui.chooser = side;
+    ui.sel = { own: null, target: null };
+    // 只剩一個選擇時自動選好
+    var own = E.aliveIdx(ui.state, side), tgt = E.aliveIdx(ui.state, E.other(side));
+    if (own.length === 1) ui.sel.own = own[0];
+    if (tgt.length === 1) ui.sel.target = tgt[0];
+    if (ui.mode === 'pvp') {
+      ui.phase = 'handoff';
+      render();
+      showHandoff(side);
+    } else {
+      ui.phase = 'pick';
+      render();
+    }
+  }
+
+  function restart() {
+    closeModal();
+    startGame(ui.mode === 'pvp' ? 'pvp' : 'ai-' + ui.level);
+  }
+
+  function confirmPick() {
+    if (ui.phase === 'over') { restart(); return; }
+    if (ui.phase !== 'pick' || ui.sel.own === null || ui.sel.target === null) return;
+    var side = ui.chooser;
+    ui.picks[side] = { own: ui.sel.own, target: ui.sel.target };
+    ui.sel = { own: null, target: null };
+    if (ui.mode === 'ai') {
+      // 電腦只根據盤面出招，不會看到你的選擇
+      ui.picks.B = E.aiPick(ui.state, 'B', ui.level);
+      reveal();
+    } else if (side === 'A') {
+      beginPick('B');
+    } else {
+      reveal();
+    }
+  }
+
+  function reveal() {
+    var prev = ui.state;
+    var res = E.resolveRound(prev, ui.picks.A, ui.picks.B);
+    ui.state = res.state;
+    ui.log.push(res.report);
+    ui.phase = res.report.winner ? 'over' : 'reveal';
+    render();
+    showReveal(res.report);
+  }
+
+  function nextRound() {
+    closeModal();
+    if (ui.state.winner) return;
+    beginRound();
+  }
+
+  function toMenu() {
+    closeModal();
+    ui.phase = 'menu';
+    $('#game').classList.add('hidden');
+    $('#menu').classList.remove('hidden');
+    $('#btnMenu').classList.add('hidden');
+    $('#roundLabel').textContent = '';
+  }
+
+  // ---------------- 繪畫 ----------------
+  function render() {
+    if (!ui.state) return;
+    var st = ui.state;
+    $('#roundLabel').textContent = st.winner ? '遊戲結束' : '第 ' + st.round + ' 回合';
+    ['A', 'B'].forEach(function (side) { renderSide(side); });
+
+    var picking = ui.phase === 'pick';
+    var c = ui.chooser;
+    var prompt = $('#prompt'), selection = $('#selection'), btn = $('#btnConfirm');
+    btn.textContent = '確認出招';
+    if (picking) {
+      prompt.innerHTML = '<span style="color:var(--' + c + ')">' + esc(fullName(c)) + '</span> 出招：先選自己的馬，再選對手的馬';
+      var parts = [];
+      parts.push(ui.sel.own !== null ? '我方 ' + (ui.sel.own + 1) + '號（戰力 ' + st.horses[c][ui.sel.own].power + '）' : '我方：未選');
+      parts.push(ui.sel.target !== null ? '對手 ' + (ui.sel.target + 1) + '號（戰力 ' + st.horses[E.other(c)][ui.sel.target].power + '）' : '對手：未選');
+      selection.textContent = parts.join('　→　');
+      btn.disabled = ui.sel.own === null || ui.sel.target === null;
+      btn.classList.remove('hidden');
+    } else if (ui.phase === 'over') {
+      prompt.textContent = winnerText(st.winner);
+      selection.textContent = '';
+      btn.textContent = '再玩一次';
+      btn.disabled = false;
+      btn.classList.remove('hidden');
+    } else {
+      prompt.textContent = ui.phase === 'handoff' ? '等待 ' + fullName(c) + ' 出招…' : '揭曉中…';
+      selection.textContent = '';
+      btn.disabled = true;
+      btn.classList.remove('hidden');
+    }
+    renderLog();
+  }
+
+  function renderSide(side) {
+    var st = ui.state;
+    var root = side === 'A' ? $('#sideA') : $('#sideB');
+    var alive = E.aliveIdx(st, side).length;
+    root.querySelector('.side-name').innerHTML = '<span class="dot"></span>' + esc(fullName(side));
+    root.querySelector('.side-count').textContent = '存活 ' + alive + ' / 5';
+    var picking = ui.phase === 'pick';
+    var isOwn = side === ui.chooser;
+    root.classList.toggle('turn-' + side, picking && isOwn);
+    root.classList.remove('turn-' + E.other(side));
+
+    var html = st.horses[side].map(function (h, i) {
+      var cls = ['card', side];
+      var selectable = picking && h.alive;
+      if (!h.alive) cls.push('dead');
+      if (selectable) cls.push('selectable');
+      var mark = '';
+      if (picking && isOwn && ui.sel.own === i) { cls.push('sel-own'); mark = '<span class="mark">出戰</span>'; }
+      if (picking && !isOwn && ui.sel.target === i) { cls.push('sel-target'); mark = '<span class="mark">目標</span>'; }
+      var tag = h.alive && h.power < h.base ? '<span class="tag">疲勞 ' + (h.power - h.base) + '</span>' : '';
+      var aria = horseLabel(side, i) + '，戰力 ' + h.power + ' / ' + h.base + (h.alive ? '' : '，陣亡');
+      return '<button type="button" class="' + cls.join(' ') + '" data-side="' + side + '" data-idx="' + i + '"' +
+        (selectable ? '' : ' disabled') + ' aria-label="' + esc(aria) + '">' +
+        tag + '<span class="num">' + (i + 1) + '號</span>' +
+        '<span class="pow">' + h.power + '</span><span class="base">/ ' + h.base + '</span>' + mark + '</button>';
+    }).join('');
+    root.querySelector('.cards').innerHTML = html;
+  }
+
+  function onCardClick(e) {
+    var card = e.target.closest('.card');
+    if (!card || card.disabled || ui.phase !== 'pick') return;
+    var side = card.dataset.side, idx = +card.dataset.idx;
+    if (side === ui.chooser) ui.sel.own = ui.sel.own === idx ? null : idx;
+    else ui.sel.target = ui.sel.target === idx ? null : idx;
+    render();
+  }
+
+  function winnerText(w) {
+    if (w === 'draw') return '雙方同歸於盡 — 和局！';
+    if (ui.mode === 'ai') return w === 'A' ? '你勝出了！' : '電腦勝出！';
+    return short(w) + ' 勝出！';
+  }
+
+  // ---------------- 視窗 ----------------
+  function openModal(html, opaque) {
+    $('#modal').innerHTML = html;
+    var ov = $('#overlay');
+    ov.classList.toggle('opaque', !!opaque);
+    ov.classList.remove('hidden');
+    var b = $('#modal').querySelector('[data-focus]');
+    if (b) b.focus();
+  }
+  function closeModal() { $('#overlay').classList.add('hidden'); }
+
+  function showHandoff(side) {
+    var o = short(E.other(side));
+    openModal(
+      '<div class="handoff">' +
+      '<p class="big" style="color:var(--' + side + ')">輪到 ' + short(side) + ' 出招</p>' +
+      '<p>請把裝置交給 ' + short(side) + '，' + o + ' 請勿偷看。</p>' +
+      '<div class="actions"><button class="btn primary" type="button" data-act="ready" data-focus>' + short(side) + ' 準備好了</button></div>' +
+      '</div>', true);
+  }
+
+  function chip(side, h) {
+    return '<span class="chip ' + side + '">' + short(side) + ' ' + (h.idx + 1) + '號 <small>(' + h.power + ')</small></span>';
+  }
+
+  function teamHTML(side, team) {
+    return team.map(function (h) { return chip(side, h); }).join(team.length > 1 ? '<span>＋</span>' : '');
+  }
+
+  function duelEffects(d) {
+    if (d.result === 'tie') {
+      var all = d.A.map(function (h) { return horseLabel('A', h.idx); })
+        .concat(d.B.map(function (h) { return horseLabel('B', h.idx); }));
+      return '平手：' + all.join('、') + ' 全部陣亡';
+    }
+    var w = d.result, l = E.other(w);
+    return d[l].map(function (h) { return horseLabel(l, h.idx); }).join('、') + ' 陣亡；' +
+      d[w].map(function (h) { return horseLabel(w, h.idx); }).join('、') + ' 戰力 -1';
+  }
+
+  function duelResultText(d) {
+    if (d.result === 'tie') return '<span class="tie">平手</span>';
+    return '<span class="win-' + d.result + '">' + short(d.result) + ' 勝</span>';
+  }
+
+  function showReveal(rep) {
+    var cs = CASES[rep.caseType];
+    var pA = rep.picks.A, pB = rep.picks.B;
+    var html = '<h2 class="serif">第 ' + rep.round + ' 回合 · 揭曉</h2>' +
+      '<div class="picks">' +
+      '<div class="pick-row A"><b>' + esc(fullName('A')) + '</b>：' + (pA.own + 1) + '號 → 對 乙 ' + (pA.target + 1) + '號</div>' +
+      '<div class="pick-row B"><b>' + esc(fullName('B')) + '</b>：' + (pB.own + 1) + '號 → 對 甲 ' + (pB.target + 1) + '號</div>' +
+      '</div>' +
+      '<div class="case-badge serif">' + cs.title + '</div><p class="case-desc">' + cs.desc + '</p>';
+    rep.duels.forEach(function (d, k) {
+      html += '<div class="duel" style="--i:' + k + '">' +
+        '<div class="duel-line"><div class="team">' + teamHTML('A', d.A) + '</div>' +
+        '<div class="vs">VS<span class="sums">' + d.sumA + ' : ' + d.sumB + '</span></div>' +
+        '<div class="team right">' + teamHTML('B', d.B) + '</div></div>' +
+        '<div class="duel-result">' + duelResultText(d) + '</div>' +
+        '<div class="duel-effects">' + duelEffects(d) + '</div></div>';
+    });
+    var n = rep.duels.length;
+    var rec = [];
+    ['A', 'B'].forEach(function (side) {
+      rep.recovered[side].forEach(function (i) { rec.push(horseLabel(side, i)); });
+    });
+    if (rec.length) html += '<div class="recover" style="--i:' + n + '">休息回復 +1：' + rec.join('、') + '</div>';
+    if (rep.winner) {
+      html += '<div class="gameover serif" style="--i:' + n + '">' + winnerText(rep.winner) + '</div>' +
+        '<div class="actions"><button class="btn primary" type="button" data-act="again" data-focus>再玩一次</button>' +
+        '<button class="btn" type="button" data-act="close">查看盤面</button>' +
+        '<button class="btn" type="button" data-act="menu">返回選單</button></div>';
+    } else {
+      html += '<div class="actions"><button class="btn primary" type="button" data-act="next" data-focus>下一回合</button></div>';
+    }
+    openModal(html, false);
+  }
+
+  function showRules() {
+    openModal(
+      '<div class="rules"><h2 class="serif">遊戲規則</h2>' +
+      '<h3>基本</h3><ul>' +
+      '<li>雙人對戰，每人 5 匹馬，基礎戰力 1、2、3、4、5。</li>' +
+      '<li>每回合雙方<b>同時暗中</b>選擇：自己的一匹馬，以及要對決的對方一匹馬，然後一起揭曉。</li>' +
+      '<li>所有馬的目前戰力和存活狀況都是公開的。</li></ul>' +
+      '<h3>三種對決組合</h3><ol>' +
+      '<li><b>各自對決</b>：四匹馬各不相同，分開兩場計算。</li>' +
+      '<li><b>正面對決</b>：雙方選了同一對馬（例如甲用 4 打乙 3，乙用 3 打甲 4），合併為一場。</li>' +
+      '<li><b>合力對決</b>：只有一匹馬重疊，牠單獨迎戰，對方兩匹馬戰力相加。' +
+      '<div class="ex">甲用 5 號打乙 4 號，乙用 5 號打甲 5 號 → 甲 5 號 對 乙 5 號＋4 號</div></li></ol>' +
+      '<h3>結算</h3><ul>' +
+      '<li>戰力（或合計戰力）高者勝，輸方的馬陣亡；平手則雙方的馬全部陣亡。</li>' +
+      '<li>合力的兩匹馬同生共死：輸了兩匹都陣亡，贏了兩匹都疲勞。</li>' +
+      '<li>勝出的馬<b>戰力 -1</b>，可以累積，沒有下限（0 或負數仍可出戰）。</li>' +
+      '<li>沒有參與任何對決（包括沒被對方指定）的馬，回合結束時<b>回復 1 戰力</b>，最多回到基礎戰力。</li></ul>' +
+      '<h3>勝負</h3><ul>' +
+      '<li>一方的馬全部陣亡即落敗；雙方同時全滅則和局。</li>' +
+      '<li>每回合至少有一匹馬陣亡，所以最多 10 回合一定分出結果。</li></ul>' +
+      '<div class="actions"><button class="btn primary" type="button" data-act="close" data-focus>明白了</button></div></div>',
+      false);
+  }
+
+  // ---------------- 戰報 ----------------
+  function renderLog() {
+    var ol = $('#log');
+    if (!ui.log.length) { ol.innerHTML = '<li class="empty">尚未開戰。</li>'; return; }
+    ol.innerHTML = ui.log.map(function (rep) {
+      var pA = rep.picks.A, pB = rep.picks.B;
+      var lines = ['<b>第 ' + rep.round + ' 回合</b>（' + CASES[rep.caseType].title.split('：')[1] + '）',
+        '甲 ' + (pA.own + 1) + '號→乙 ' + (pA.target + 1) + '號；乙 ' + (pB.own + 1) + '號→甲 ' + (pB.target + 1) + '號'];
+      rep.duels.forEach(function (d) {
+        var a = d.A.map(function (h) { return (h.idx + 1) + '號(' + h.power + ')'; }).join('+');
+        var b = d.B.map(function (h) { return (h.idx + 1) + '號(' + h.power + ')'; }).join('+');
+        lines.push('甲 ' + a + ' vs 乙 ' + b + ' → ' + (d.result === 'tie' ? '平手' : short(d.result) + ' 勝'));
+      });
+      if (rep.winner) lines.push('<b>' + winnerText(rep.winner) + '</b>');
+      return '<li>' + lines.join('<br>') + '</li>';
+    }).reverse().join('');
+  }
+
+  // ---------------- 事件 ----------------
+  document.addEventListener('click', function (e) {
+    var start = e.target.closest('[data-start]');
+    if (start) { startGame(start.dataset.start); return; }
+    var act = e.target.closest('[data-act]');
+    if (act) {
+      var a = act.dataset.act;
+      if (a === 'ready') { closeModal(); ui.phase = 'pick'; render(); }
+      else if (a === 'next') nextRound();
+      else if (a === 'again') restart();
+      else if (a === 'menu') toMenu();
+      else if (a === 'close') closeModal();
+      return;
+    }
+    if (e.target.closest('#sideA .cards, #sideB .cards')) onCardClick(e);
+  });
+  $('#btnConfirm').addEventListener('click', confirmPick);
+  $('#btnRules').addEventListener('click', function () {
+    // 交接或揭曉視窗打開時，不要用規則視窗把它蓋掉
+    if (!$('#overlay').classList.contains('hidden')) return;
+    showRules();
+  });
+  $('#btnRules2').addEventListener('click', showRules);
+  $('#btnMenu').addEventListener('click', function () {
+    if (ui.phase === 'over' || confirm('放棄目前對局，返回選單？')) toMenu();
+  });
+})();
+</script>
+</body>
+</html>
