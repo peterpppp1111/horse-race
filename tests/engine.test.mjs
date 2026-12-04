@@ -165,3 +165,37 @@ test('困難 AI 明顯勝過簡單 AI', () => {
   console.log(`困難 ${hard} 勝 / 簡單 ${easy} 勝 / 和 ${draw}`);
   assert.ok(hard > easy * 2, `hard=${hard} easy=${easy}`);
 });
+
+test('矩陣博弈求解：猜硬幣的值為 0、策略各半', () => {
+  const sol = E.solveZeroSum([[1, -1], [-1, 1]], 3000);
+  assert.ok(Math.abs(sol.v) < 0.02);
+  sol.x.forEach(p => assert.ok(Math.abs(p - 0.5) < 0.03));
+  sol.y.forEach(p => assert.ok(Math.abs(p - 0.5) < 0.03));
+  // 有優勢策略時應選它
+  const dom = E.solveZeroSum([[3, 2], [1, 0]], 1000);
+  assert.ok(dom.x[0] > 0.97 && dom.y[1] > 0.97);
+});
+
+test('大師：馬越少看得越深', () => {
+  const s = E.newGame();
+  assert.equal(E.masterDepth(s), 2);
+  s.horses.A.forEach((h, i) => { h.alive = i < 2; });
+  s.horses.B.forEach((h, i) => { h.alive = i < 2; });
+  assert.ok(E.masterDepth(s) >= 4); // 2 對 2 最多 4 回合，可以算到終局
+});
+
+test('大師 AI 明顯勝過簡單 AI', () => {
+  let master = 0, easy = 0, draw = 0;
+  for (let g = 0; g < 60; g++) {
+    let s = E.newGame();
+    const ms = g % 2 ? 'A' : 'B';
+    while (!s.winner) {
+      const a = E.aiPick(s, 'A', ms === 'A' ? 'master' : 'easy');
+      const b = E.aiPick(s, 'B', ms === 'B' ? 'master' : 'easy');
+      s = E.resolveRound(s, a, b).state;
+    }
+    if (s.winner === 'draw') draw++; else if (s.winner === ms) master++; else easy++;
+  }
+  console.log(`大師 ${master} 勝 / 簡單 ${easy} 勝 / 和 ${draw}`);
+  assert.ok(master > easy * 2, `master=${master} easy=${easy}`);
+});

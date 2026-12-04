@@ -64,6 +64,7 @@
   .btn:active { transform: translateY(1px); }
   .btn.primary { background: var(--ink); color: var(--paper); }
   .btn.red { background: var(--A); border-color: var(--A); color: #fff; }
+  .btn.master { background: var(--gold); border-color: #7d5a12; color: #fff; }
   .btn:disabled { opacity: .35; cursor: not-allowed; }
   .menu-note { color: var(--muted); font-size: .85rem; margin-top: 22px; }
 
@@ -224,6 +225,7 @@
     <button class="btn primary" type="button" data-start="pvp">雙人同機對戰</button>
     <button class="btn" type="button" data-start="ai-easy">對戰電腦（簡單）</button>
     <button class="btn red" type="button" data-start="ai-hard">對戰電腦（困難）</button>
+    <button class="btn master" type="button" data-start="ai-master">對戰電腦（大師）</button>
     <button class="btn" type="button" id="btnRules2">遊戲規則</button>
   </div>
   <p class="menu-note">每人五匹馬，戰力 1 至 5。每回合指定自己一匹馬，對決對方一匹馬。</p>
@@ -371,69 +373,106 @@ var HorseEngine = (function () {
     return sum(side) - sum(other(side));
   }
 
-  // 同時出招 = 零和矩陣博弈；用 regret matching+ 求近似混合策略（行玩家取最大）
+  // 同時出招 = 零和矩陣博弈；用 regret matching+ 求近似均衡。
+  // 回傳行玩家（取最大）策略 x、列玩家（取最小）策略 y，以及賽局值 v。
   function solveZeroSum(M, iters) {
     iters = iters || 1500;
-    var n = M.length, m = M[0].length, i, j, t;
-    var rR = new Array(n).fill(0), cR = new Array(m).fill(0);
-    var rSum = new Array(n).fill(0), cSum = new Array(m).fill(0);
-    function strat(reg) {
-      var pos = 0, k, p = new Array(reg.length);
+    var n = M.length, m = M[0].length, i, j, k, t;
+    var rR = new Float64Array(n), cR = new Float64Array(m);
+    var rSum = new Float64Array(n), cSum = new Float64Array(m);
+    var x = new Float64Array(n), y = new Float64Array(m);
+    var rowU = new Float64Array(n), colU = new Float64Array(m);
+    function strat(reg, p) {
+      var pos = 0;
       for (k = 0; k < reg.length; k++) { p[k] = reg[k] > 0 ? reg[k] : 0; pos += p[k]; }
       for (k = 0; k < reg.length; k++) p[k] = pos > 0 ? p[k] / pos : 1 / reg.length;
-      return p;
     }
-    var rowU = new Array(n), colU = new Array(m);
     for (t = 1; t <= iters; t++) {
-      var x = strat(rR), y = strat(cR), v = 0;
+      strat(rR, x); strat(cR, y);
+      var v = 0;
       for (i = 0; i < n; i++) {
-        var u = 0;
-        for (j = 0; j < m; j++) u += M[i][j] * y[j];
+        var u = 0, Mi = M[i];
+        for (j = 0; j < m; j++) u += Mi[j] * y[j];
         rowU[i] = u; v += x[i] * u;
       }
       for (j = 0; j < m; j++) {
         var w = 0;
-        for (i = 0; i < n; i++) w -= M[i][j] * x[i];
+        for (i = 0; i < n; i++) w += M[i][j] * x[i];
         colU[j] = w;
       }
       for (i = 0; i < n; i++) { rR[i] = Math.max(0, rR[i] + rowU[i] - v); rSum[i] += t * x[i]; }
-      for (j = 0; j < m; j++) { cR[j] = Math.max(0, cR[j] + colU[j] + v); cSum[j] += t * y[j]; }
+      for (j = 0; j < m; j++) { cR[j] = Math.max(0, cR[j] + v - colU[j]); cSum[j] += t * y[j]; }
     }
-    var tot = rSum.reduce(function (a, b) { return a + b; }, 0);
-    return rSum.map(function (q) { return q / tot; });
+    function norm(a) { var tot = 0; for (k = 0; k < a.length; k++) tot += a[k]; return Array.prototype.map.call(a, function (q) { return q / tot; }); }
+    var X = norm(rSum), Y = norm(cSum), val = 0;
+    for (i = 0; i < n; i++) for (j = 0; j < m; j++) val += X[i] * M[i][j] * Y[j];
+    return { x: X, y: Y, v: val };
+  }
+
+  // 依機率抽一招；去掉極小機率的招式，避免抽中雜訊
+  function sample(options, probs, rng) {
+    var cut = probs.map(function (p) { return p < 0.03 ? 0 : p; });
+    var tot = cut.reduce(function (a, b) { return a + b; }, 0);
+    if (tot <= 0) { cut = probs; tot = 1; }
+    var r = rng() * tot, last = 0;
+    for (var k = 0; k < cut.length; k++) {
+      if (cut[k] <= 0) continue;
+      last = k;
+      r -= cut[k];
+      if (r <= 0) return options[k];
+    }
+    return options[last];
+  }
+
+  // 大師：多回合前瞻。每個節點都是一個同時出招的矩陣博弈，
+  // 子節點的值由更深一層的均衡值決定；馬越少，看得越深（殘局可算到終局）。
+  var MASTER_BUDGET = 3000000;
+  function stateKey(s) {
+    function f(h) { return h.alive ? h.power : 'x'; }
+    return s.horses.A.map(f).join(',') + '|' + s.horses.B.map(f).join(',');
+  }
+  function masterDepth(s) {
+    var b = aliveIdx(s, 'A').length * aliveIdx(s, 'B').length, bb = b * b, d = 1, work = bb;
+    while (d < 10 && work * bb <= MASTER_BUDGET) { work *= bb; d++; }
+    return Math.max(2, d);
+  }
+  function nodeValue(s, depth, memo) {   // 對甲的價值
+    if (s.winner || depth === 0) return evaluate(s, 'A');
+    var key = depth + '#' + stateKey(s);
+    if (memo.has(key)) return memo.get(key);
+    var pa = legalPicks(s, 'A'), pb = legalPicks(s, 'B');
+    var M = pa.map(function (p) {
+      return pb.map(function (q) { return nodeValue(resolveRound(s, p, q).state, depth - 1, memo); });
+    });
+    var v = solveZeroSum(M, 300).v;
+    memo.set(key, v);
+    return v;
   }
 
   function aiPick(s, side, level, rng) {
     rng = rng || Math.random;
     var mine = legalPicks(s, side);
-    if (level !== 'hard' || mine.length === 1) return mine[Math.floor(rng() * mine.length)];
-    var theirs = legalPicks(s, other(side));
-    var M = mine.map(function (p) {
-      return theirs.map(function (q) {
-        var r = side === 'A' ? resolveRound(s, p, q) : resolveRound(s, q, p);
-        return evaluate(r.state, side);
+    if (level === 'easy' || mine.length === 1) return mine[Math.floor(rng() * mine.length)];
+    var pa = legalPicks(s, 'A'), pb = legalPicks(s, 'B');
+    var M;
+    if (level === 'master') {
+      var depth = masterDepth(s), memo = new Map();
+      M = pa.map(function (p) {
+        return pb.map(function (q) { return nodeValue(resolveRound(s, p, q).state, depth - 1, memo); });
       });
-    });
-    var probs = solveZeroSum(M);
-    // 去掉極小機率的招式，避免抽中雜訊
-    var cut = probs.map(function (p) { return p < 0.03 ? 0 : p; });
-    var tot = cut.reduce(function (a, b) { return a + b; }, 0);
-    if (tot <= 0) { cut = probs; tot = 1; }
-    var r = rng() * tot;
-    var last = 0;
-    for (var k = 0; k < cut.length; k++) {
-      if (cut[k] <= 0) continue;
-      last = k;
-      r -= cut[k];
-      if (r <= 0) return mine[k];
+    } else { // hard：只看一回合
+      M = pa.map(function (p) {
+        return pb.map(function (q) { return evaluate(resolveRound(s, p, q).state, 'A'); });
+      });
     }
-    return mine[last];
+    var sol = solveZeroSum(M, level === 'master' ? 3000 : 1500);
+    return sample(mine, side === 'A' ? sol.x : sol.y, rng);
   }
 
   return {
     other: other, newGame: newGame, cloneState: cloneState, aliveIdx: aliveIdx,
     legalPicks: legalPicks, isLegal: isLegal, planDuels: planDuels, resolveRound: resolveRound,
-    evaluate: evaluate, solveZeroSum: solveZeroSum, aiPick: aiPick
+    evaluate: evaluate, solveZeroSum: solveZeroSum, masterDepth: masterDepth, aiPick: aiPick
   };
 })();
 /* ENGINE-END */
@@ -453,18 +492,19 @@ var HorseEngine = (function () {
 
   var ui = {
     mode: null,        // 'pvp' | 'ai'
-    level: null,       // 'easy' | 'hard'
+    level: null,       // 'easy' | 'hard' | 'master'
     state: null,
-    phase: 'menu',     // 'pick' | 'handoff' | 'reveal' | 'over'
+    phase: 'menu',     // 'pick' | 'handoff' | 'thinking' | 'reveal' | 'over'
     chooser: 'A',
     picks: { A: null, B: null },
     sel: { own: null, target: null },
     log: []
   };
 
+  var LEVEL_NAMES = { easy: '簡單', hard: '困難', master: '大師' };
   function short(side) { return side === 'A' ? '甲' : '乙'; }
   function fullName(side) {
-    if (ui.mode === 'ai') return side === 'A' ? '甲（你）' : '乙（電腦·' + (ui.level === 'hard' ? '困難' : '簡單') + '）';
+    if (ui.mode === 'ai') return side === 'A' ? '甲（你）' : '乙（電腦·' + LEVEL_NAMES[ui.level] + '）';
     return short(side);
   }
   function horseLabel(side, i) { return short(side) + ' ' + (i + 1) + '號'; }
@@ -473,7 +513,7 @@ var HorseEngine = (function () {
   // ---------------- 流程 ----------------
   function startGame(kind) {
     ui.mode = kind === 'pvp' ? 'pvp' : 'ai';
-    ui.level = kind === 'ai-hard' ? 'hard' : kind === 'ai-easy' ? 'easy' : null;
+    ui.level = ui.mode === 'ai' ? kind.slice(3) : null;
     ui.state = E.newGame();
     ui.log = [];
     $('#menu').classList.add('hidden');
@@ -516,9 +556,13 @@ var HorseEngine = (function () {
     ui.picks[side] = { own: ui.sel.own, target: ui.sel.target };
     ui.sel = { own: null, target: null };
     if (ui.mode === 'ai') {
-      // 電腦只根據盤面出招，不會看到你的選擇
-      ui.picks.B = E.aiPick(ui.state, 'B', ui.level);
-      reveal();
+      // 電腦只根據盤面出招，不會看到你的選擇。先顯示「思考中」，再計算。
+      ui.phase = 'thinking';
+      render();
+      setTimeout(function () {
+        ui.picks.B = E.aiPick(ui.state, 'B', ui.level);
+        reveal();
+      }, 60);
     } else if (side === 'A') {
       beginPick('B');
     } else {
@@ -577,7 +621,8 @@ var HorseEngine = (function () {
       btn.disabled = false;
       btn.classList.remove('hidden');
     } else {
-      prompt.textContent = ui.phase === 'handoff' ? '等待 ' + fullName(c) + ' 出招…' : '揭曉中…';
+      prompt.textContent = ui.phase === 'handoff' ? '等待 ' + fullName(c) + ' 出招…'
+        : ui.phase === 'thinking' ? '電腦思考中…' : '揭曉中…';
       selection.textContent = '';
       btn.disabled = true;
       btn.classList.remove('hidden');
