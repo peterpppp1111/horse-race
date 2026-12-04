@@ -212,6 +212,34 @@
   .rules li { margin-bottom: 4px; }
   .rules .ex { background: #fffdf8; border-left: 3px solid var(--gold); padding: 6px 10px; margin: 6px 0; font-size: .9rem; }
 
+  /* ---------- 網上對戰 ---------- */
+  .btn.blue { background: var(--A); border-color: var(--A); color: #fff; }
+  #online { max-width: 420px; text-align: center; padding-top: 28px; }
+  #online h2 { margin: 0 0 18px; letter-spacing: .15em; }
+  .field { display: block; text-align: left; font-weight: 600; margin: 0 0 16px; }
+  .field input, .join-row input {
+    width: 100%; font: inherit; padding: 10px 12px; border: 2px solid var(--ink); border-radius: var(--radius);
+    background: #fffdf8; color: var(--ink); margin-top: 6px;
+  }
+  .join-row { display: flex; gap: 8px; }
+  .join-row input { margin-top: 0; text-transform: uppercase; letter-spacing: .3em; text-align: center; }
+  .join-row .btn { flex: none; }
+  .or { color: var(--muted); margin: 16px 0; font-size: .9rem; }
+  #lobbyHome .btn, #lobbyJoin .btn { width: 100%; }
+  #lobbyHome .join-row .btn { width: auto; }
+  .room-label { color: var(--muted); margin: 0; }
+  .room-code { font-size: 2.4rem; font-weight: 900; letter-spacing: .35em; padding-left: .35em; margin: 2px 0 14px; }
+  .share-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .lobby-msg { color: var(--muted); min-height: 1.5em; margin: 16px 0; }
+  .net-banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: #8a2a22; color: #fff; border-radius: var(--radius); padding: 8px 12px; margin-bottom: 12px;
+  }
+  .net-banner .btn-sm { border-color: #fff; color: #fff; }
+  #oppStatus { margin: 0 0 6px; font-size: .9rem; color: var(--muted); min-height: 1.35em; }
+  #oppStatus:empty { display: none; }
+  #oppStatus.ready { color: var(--ok); font-weight: 700; }
+
   @media (max-width: 480px) {
     header h1 { font-size: 1.1rem; letter-spacing: .08em; }
     header h1 .seal { display: none; }
@@ -240,6 +268,7 @@
   <p class="sub">雙方同時暗中出招 · 以己之馬，擊敵之馬</p>
   <div class="menu-btns">
     <button class="btn primary" type="button" data-start="pvp">雙人同機對戰</button>
+    <button class="btn blue" type="button" id="btnOnline">網上對戰（和朋友）</button>
     <button class="btn" type="button" data-start="ai-easy">對戰電腦（簡單）</button>
     <button class="btn red" type="button" data-start="ai-hard">對戰電腦（困難）</button>
     <button class="btn master" type="button" data-start="ai-master">對戰電腦（大師）</button>
@@ -248,7 +277,41 @@
   <p class="menu-note">每人五匹馬，戰力 1 至 5。每回合指定自己一匹馬，對決對方一匹馬。</p>
 </main>
 
+<main id="online" class="hidden">
+  <h2 class="serif">網上對戰</h2>
+  <label class="field" id="nameField">你的暱稱（選填）
+    <input id="nameInput" maxlength="12" autocomplete="nickname" placeholder="例如：孫臏">
+  </label>
+  <div id="lobbyHome">
+    <button class="btn blue" type="button" id="btnCreate">建立房間</button>
+    <p class="or">或者輸入朋友的房間碼</p>
+    <div class="join-row">
+      <input id="codeInput" maxlength="5" autocomplete="off" autocapitalize="characters" placeholder="房間碼">
+      <button class="btn" type="button" id="btnJoin">加入</button>
+    </div>
+  </div>
+  <div id="lobbyJoin" class="hidden">
+    <p class="room-label">加入房間</p>
+    <div class="room-code" id="joinCode"></div>
+    <button class="btn blue" type="button" id="btnJoin2">加入</button>
+  </div>
+  <div id="lobbyWait" class="hidden">
+    <p class="room-label">房間碼</p>
+    <div class="room-code" id="roomCode"></div>
+    <div class="share-row">
+      <button class="btn blue" type="button" id="btnCopy">複製連結</button>
+      <button class="btn" type="button" id="btnShare">分享</button>
+    </div>
+  </div>
+  <p class="lobby-msg" id="lobbyMsg" aria-live="polite"></p>
+  <button class="btn-sm" type="button" id="btnLobbyBack">返回選單</button>
+</main>
+
 <main id="game" class="hidden">
+  <div class="net-banner hidden" id="netBanner" role="status">
+    <span>連線中斷，等待重新連線…</span>
+    <button class="btn-sm" type="button" id="btnLeave">離開</button>
+  </div>
   <section class="side" id="sideB">
     <div class="side-head"><span class="side-name"></span><span class="side-count"></span></div>
     <div class="cards"></div>
@@ -256,6 +319,7 @@
 
   <section id="controls">
     <p id="prompt"></p>
+    <p id="oppStatus" aria-live="polite"></p>
     <p id="selection"></p>
     <button class="btn primary" id="btnConfirm" type="button" disabled>確認出招</button>
   </section>
@@ -526,6 +590,374 @@ var HorseEngine = (function () {
 </script>
 
 <script>
+/* ONLINE-START */
+// 網上對戰：兩部機用 WebRTC 點對點連線（PeerJS 負責配對）。
+// 防偷看：每回合先交換出招的 SHA-256 指紋（commit），雙方都鎖定後才公開出招（reveal），並核對指紋。
+// 雙方都按同一套規則各自計算結果；房主（甲）保存權威狀態，斷線重連時用來同步。
+var Online = (function () {
+  'use strict';
+  var E = HorseEngine;
+  var PREFIX = 'sbhr-';
+  var CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  var HEARTBEAT = 2500, TIMEOUT = 9000, RETRY = 4000;
+  var SAVE_FIELDS = ['role', 'code', 'token', 'guestToken', 'started', 'gameNo', 'state', 'log',
+    'mine', 'opp', 'myRematch', 'oppRematch', 'oppName'];
+  var s = null, hooks = {}, ticker = null, queue = Promise.resolve();
+
+  function hook(name, arg) { if (hooks[name]) hooks[name](arg); }
+  function cleanName(n) { return String(n || '').trim().slice(0, 12); }
+  function normCode(c) { return String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5); }
+  function randomFrom(chars, n) {
+    var a = new Uint32Array(n), out = '';
+    crypto.getRandomValues(a);
+    for (var i = 0; i < n; i++) out += chars[a[i] % chars.length];
+    return out;
+  }
+  function toHex(bytes) {
+    return Array.prototype.map.call(bytes, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+  }
+  function randHex(n) { var a = new Uint8Array(n); crypto.getRandomValues(a); return toHex(a); }
+  function sha256(text) {
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+      .then(function (buf) { return toHex(new Uint8Array(buf)); });
+  }
+  function commitText(gameNo, r, pick, salt) { return ['sbhr', gameNo, r, pick.own, pick.target, salt].join('|'); }
+
+  // ---------- 本機保存（重新整理或重開連結後可繼續對局） ----------
+  function storeKey(code) { return 'horse-online-' + code; }
+  function save() {
+    if (!s) return;
+    var o = {};
+    SAVE_FIELDS.forEach(function (k) { o[k] = s[k]; });
+    try { localStorage.setItem(storeKey(s.code), JSON.stringify(o)); } catch (e) {}
+  }
+  function loadSaved(code) {
+    try {
+      var o = JSON.parse(localStorage.getItem(storeKey(code)) || 'null');
+      return o && o.code === code && o.state && o.state.horses ? o : null;
+    } catch (e) { return null; }
+  }
+
+  function newSession(role, code, name) {
+    return {
+      role: role, code: code, name: name, token: randHex(8), guestToken: null, started: false,
+      gameNo: 1, state: E.newGame(), log: [], mine: {}, opp: {}, myRematch: null, oppRematch: null, oppName: '',
+      peer: null, conn: null, online: false, fresh: role === 'host',
+      lastSeen: 0, lastBeat: 0, lastTry: 0, lastPeerTry: 0, lastSig: ''
+    };
+  }
+
+  // ---------- 連線 ----------
+  function peerOptions() {
+    var o = { debug: 0 }, extra = window.HORSE_PEER_OPTS || {};
+    for (var k in extra) o[k] = extra[k];
+    return o;
+  }
+
+  function startPeer() {
+    if (!s) return;
+    if (s.peer && !s.peer.destroyed) { try { s.peer.destroy(); } catch (e) {} }
+    var sess = s;
+    s.lastPeerTry = Date.now();
+    var peer = s.role === 'host' ? new Peer(PREFIX + s.code, peerOptions()) : new Peer(peerOptions());
+    s.peer = peer;
+    peer.on('open', function () {
+      if (s !== sess) return;
+      s.fresh = false;
+      if (s.role === 'host') { if (!s.started) hook('onLobby', 'waiting'); }
+      else connectToHost();
+    });
+    peer.on('connection', function (c) { if (s === sess && s.role === 'host') attach(c); });
+    peer.on('error', function (err) {
+      if (s !== sess) return;
+      var t = err && err.type;
+      if (t === 'unavailable-id') {
+        try { peer.destroy(); } catch (e) {}
+        if (s.fresh && !s.started) {          // 房間碼撞了，換一個
+          s.code = randomFrom(CODE_CHARS, 5);
+          hook('onCode', s.code);
+          setTimeout(function () { if (s === sess) startPeer(); }, 200);
+        } else hook('onLobby', 'reclaiming');  // 舊連線尚未釋放，稍後自動重試
+      } else if (t === 'peer-unavailable') {
+        hook('onLobby', 'host-offline');
+      } else if (t === 'browser-incompatible') {
+        hook('onFatal', '這個瀏覽器不支援網上對戰，請改用最新版的 Chrome、Safari 或 Edge。');
+      } else {
+        hook('onLobby', 'server');
+      }
+    });
+  }
+
+  function connectToHost() {
+    if (!s || !s.peer || !s.peer.open) return;
+    s.lastTry = Date.now();
+    attach(s.peer.connect(PREFIX + s.code, { reliable: true }));
+  }
+
+  function attach(c) {
+    var sess = s;
+    c.on('open', function () {
+      if (s !== sess || s.role !== 'guest') return;
+      useConn(c);
+      c.send({ t: 'hello', token: s.token, name: s.name });
+      sendStatus(true);
+    });
+    c.on('data', function (msg) { if (s === sess) onData(c, msg); });
+    c.on('close', function () { if (s === sess && s.conn === c) { s.conn = null; tick(); } });
+    c.on('error', function () {});
+  }
+
+  function useConn(c) {
+    if (s.conn && s.conn !== c) { try { s.conn.close(); } catch (e) {} }
+    s.conn = c;
+    s.lastSeen = Date.now();
+    s.lastSig = '';
+  }
+
+  function onData(c, msg) {
+    if (!msg || typeof msg !== 'object') return;
+    if (s.role === 'host' && msg.t === 'hello') {
+      if (s.guestToken && msg.token !== s.guestToken) {   // 第三個人：拒絕
+        try { c.send({ t: 'full' }); } catch (e) {}
+        setTimeout(function () { try { c.close(); } catch (e) {} }, 500);
+        return;
+      }
+      s.guestToken = msg.token;
+      s.oppName = cleanName(msg.name);
+      useConn(c);
+      var first = !s.started;
+      s.started = true;
+      save();
+      if (first) hook('onStart');
+      tick();
+      sendStatus(true);
+      return;
+    }
+    if (c !== s.conn) return;
+    s.lastSeen = Date.now();
+    if (msg.t === 'full') { hook('onFatal', '這個房間已經有兩位玩家了。'); return; }
+    if (msg.t === 'bye') { hook('onOppLeft'); return; }
+    if (msg.t === 'status') {
+      queue = queue.then(function () { return handleStatus(msg); })
+        .catch(function (e) { if (window.console) console.error(e); });
+    }
+  }
+
+  // ---------- 狀態同步 ----------
+  function sendStatus(force) {
+    if (!s || !s.conn || !s.conn.open) return;
+    var r = s.state.round, rounds = [];
+    [r - 1, r].forEach(function (k) {
+      var m = s.mine[k];
+      if (!m) return;
+      var o = s.opp[k];
+      // 只有在對方已鎖定這回合之後，才公開自己的出招
+      rounds.push({ r: k, hash: m.hash,
+        reveal: o && o.hash ? { own: m.pick.own, target: m.pick.target, salt: m.salt } : null });
+    });
+    var msg = { t: 'status', v: 1, name: s.name, gameNo: s.gameNo, rounds: rounds, rematch: s.myRematch };
+    if (s.role === 'host') msg.snap = { gameNo: s.gameNo, state: s.state, log: s.log };
+    var sig = JSON.stringify(msg);
+    if (!force && sig === s.lastSig) return;   // 沒有變化就不重發，避免雙方互相回應不停
+    s.lastSig = sig;
+    s.lastBeat = Date.now();
+    try { s.conn.send(msg); } catch (e) {}
+  }
+
+  function validSnap(x) {
+    return x && typeof x.gameNo === 'number' && x.state && x.state.horses && Array.isArray(x.log) ? x : null;
+  }
+
+  function adopt(snap) {
+    var isNew = snap.gameNo !== s.gameNo;
+    s.gameNo = snap.gameNo;
+    s.state = snap.state;
+    s.log = snap.log;
+    if (isNew) {
+      s.mine = {}; s.opp = {}; s.myRematch = null; s.oppRematch = null;
+      hook('onNewGame');
+    } else hook('onSync');
+  }
+
+  function handleStatus(msg) {
+    var sess = s;
+    if (!s) return;
+    s.oppName = cleanName(msg.name);
+    var snap = s.role === 'guest' ? validSnap(msg.snap) : null;
+    if (s.role === 'guest' && !s.started) {
+      s.started = true;
+      if (snap) { s.gameNo = snap.gameNo; s.state = snap.state; s.log = snap.log; }
+      hook('onStart');
+    } else if (snap && snap.gameNo > s.gameNo) {
+      adopt(snap);
+    }
+    // 對方已在新一局：代表他接受了我的「再玩一局」
+    if (msg.gameNo === s.gameNo + 1 && s.state.winner && s.myRematch === s.gameNo) {
+      s.oppRematch = s.gameNo;
+      tryNewGame();
+    }
+    var work = Promise.resolve();
+    if (msg.gameNo === s.gameNo) {
+      s.oppRematch = msg.rematch === s.gameNo ? s.gameNo : null;
+      (Array.isArray(msg.rounds) ? msg.rounds : []).forEach(function (e) {
+        if (!e || typeof e.r !== 'number' || typeof e.hash !== 'string') return;
+        var o = s.opp[e.r] || (s.opp[e.r] = { hash: null, reveal: null });
+        if (!o.hash) o.hash = e.hash;          // 指紋一經收到就不能更改
+        if (e.reveal && !o.reveal && o.hash === e.hash) {
+          var gn = s.gameNo, rv = e.reveal;
+          work = work.then(function () {
+            return sha256(commitText(gn, e.r, rv, rv.salt)).then(function (h) {
+              if (s !== sess || s.gameNo !== gn) return;
+              if (h === o.hash) o.reveal = { own: rv.own | 0, target: rv.target | 0 };
+              else hook('onCheat');
+            });
+          });
+        }
+      });
+    }
+    return work.then(function () {
+      if (s !== sess) return;
+      tryResolve();
+      if (snap && snap.gameNo === s.gameNo && snap.state.round > s.state.round) adopt(snap);
+      tryNewGame();
+      save();
+      hook('onChange');
+      sendStatus(false);
+    });
+  }
+
+  function tryResolve() {
+    var r = s.state.round, m = s.mine[r], o = s.opp[r];
+    if (s.state.winner || !m || !o || !o.reveal) return;
+    var pA = s.role === 'host' ? m.pick : o.reveal;
+    var pB = s.role === 'host' ? o.reveal : m.pick;
+    if (!E.isLegal(s.state, 'A', pA) || !E.isLegal(s.state, 'B', pB)) { hook('onCheat'); return; }
+    var res = E.resolveRound(s.state, pA, pB);
+    s.state = res.state;
+    s.log.push(res.report);
+    Object.keys(s.mine).forEach(function (k) { if (+k < r) delete s.mine[k]; });
+    Object.keys(s.opp).forEach(function (k) { if (+k < r) delete s.opp[k]; });
+    save();
+    hook('onRound', res.report);
+  }
+
+  function tryNewGame() {
+    if (!s.state.winner || s.myRematch !== s.gameNo || s.oppRematch !== s.gameNo) return;
+    s.gameNo += 1;
+    s.state = E.newGame();
+    s.log = [];
+    s.mine = {}; s.opp = {}; s.myRematch = null; s.oppRematch = null;
+    save();
+    hook('onNewGame');
+  }
+
+  // ---------- 定時檢查：心跳、斷線偵測、自動重連 ----------
+  function tick() {
+    if (!s) return;
+    var now = Date.now();
+    var online = !!(s.conn && s.conn.open && now - s.lastSeen < TIMEOUT);
+    if (online !== s.online) { s.online = online; hook('onNet'); }
+    if (s.conn && s.conn.open && now - s.lastBeat > HEARTBEAT) sendStatus(true);
+    if (!s.peer || s.peer.destroyed) {
+      if (now - s.lastPeerTry > RETRY) startPeer();
+      return;
+    }
+    if (s.peer.disconnected) {
+      if (now - s.lastPeerTry > RETRY) { s.lastPeerTry = now; try { s.peer.reconnect(); } catch (e) {} }
+      return;
+    }
+    if (!online && s.role === 'guest' && s.peer.open && now - s.lastTry > RETRY) {
+      if (s.conn) { try { s.conn.close(); } catch (e) {} s.conn = null; }
+      connectToHost();
+    }
+  }
+
+  // ---------- 對外介面 ----------
+  function begin(sess, h) {
+    if (s) leave(false);
+    hooks = h || {};
+    s = sess;
+    ticker = setInterval(tick, 1000);
+    startPeer();
+  }
+
+  function create(name, h) {
+    begin(newSession('host', randomFrom(CODE_CHARS, 5), cleanName(name)), h);
+    save();
+    return s.code;
+  }
+
+  function join(code, name, h) {
+    code = normCode(code);
+    var saved = loadSaved(code), sess;
+    if (saved) {
+      sess = newSession(saved.role, code, cleanName(name));
+      SAVE_FIELDS.forEach(function (k) { if (saved[k] !== undefined) sess[k] = saved[k]; });
+      sess.fresh = false;
+    } else {
+      sess = newSession('guest', code, cleanName(name));
+    }
+    begin(sess, h);
+    return s.role;
+  }
+
+  function leave(notify) {
+    if (!s) return;
+    var sess = s;
+    s = null;
+    clearInterval(ticker);
+    if (notify !== false && sess.conn && sess.conn.open) { try { sess.conn.send({ t: 'bye' }); } catch (e) {} }
+    try { localStorage.removeItem(storeKey(sess.code)); } catch (e) {}
+    setTimeout(function () { try { if (sess.peer) sess.peer.destroy(); } catch (e) {} }, 300);
+  }
+
+  function commit(pick) {
+    if (!s) return Promise.resolve();
+    var sess = s, r = s.state.round, gn = s.gameNo;
+    if (s.mine[r]) return Promise.resolve();
+    var salt = randHex(16);
+    return sha256(commitText(gn, r, pick, salt)).then(function (h) {
+      if (s !== sess || s.gameNo !== gn || s.state.round !== r || s.mine[r]) return;
+      s.mine[r] = { pick: { own: pick.own, target: pick.target }, salt: salt, hash: h };
+      save();
+      sendStatus(false);
+      hook('onChange');
+    });
+  }
+
+  function requestRematch() {
+    if (!s || !s.state.winner) return;
+    s.myRematch = s.gameNo;
+    tryNewGame();
+    save();
+    sendStatus(false);
+    hook('onChange');
+  }
+
+  function info() {
+    if (!s) return null;
+    var r = s.state.round;
+    return {
+      role: s.role, side: s.role === 'host' ? 'A' : 'B', code: s.code, started: s.started, online: s.online,
+      oppName: s.oppName, gameNo: s.gameNo, state: s.state, log: s.log,
+      myCommitted: !!s.mine[r], oppCommitted: !!(s.opp[r] && s.opp[r].hash),
+      myRematch: s.myRematch === s.gameNo, oppRematch: s.oppRematch === s.gameNo
+    };
+  }
+
+  function wake() { if (s) { s.lastTry = 0; s.lastPeerTry = 0; tick(); } }
+
+  return {
+    create: create, join: join, leave: leave, commit: commit, requestRematch: requestRematch,
+    info: info, wake: wake, normCode: normCode,
+    hasSaved: function (code) { return !!loadSaved(normCode(code)); },
+    active: function () { return !!s; }
+  };
+})();
+/* ONLINE-END */
+</script>
+
+<script>
 (function () {
   'use strict';
   var E = HorseEngine;
@@ -538,40 +970,61 @@ var HorseEngine = (function () {
   };
 
   var ui = {
-    mode: null,        // 'pvp' | 'ai'
-    level: null,       // 'easy' | 'hard' | 'master'
+    mode: null,        // 'pvp' | 'ai' | 'online'
+    level: null,       // 'easy' | 'hard' | 'master' | 'perfect'
+    me: 'A',           // 自己是哪一方：永遠顯示在下方、藍色
     state: null,
-    phase: 'menu',     // 'pick' | 'handoff' | 'thinking' | 'reveal' | 'over'
+    phase: 'menu',     // 'pick' | 'handoff' | 'thinking' | 'waiting' | 'reveal' | 'over'
     chooser: 'A',
     picks: { A: null, B: null },
     sel: { own: null, target: null },
-    log: []
+    log: [],
+    invited: false
   };
 
   var LEVEL_NAMES = { easy: '簡單', hard: '困難', master: '大師', perfect: '完美' };
-  function short(side) { return side === 'A' ? '甲' : '乙'; }
+
+  // 顯示用顏色／位置：A＝藍色、下方（自己），B＝紅色、上方（對手）
+  function view(side) { return side === ui.me ? 'A' : 'B'; }
+  function myName() { try { return (localStorage.getItem('horse-name') || '').trim().slice(0, 12); } catch (e) { return ''; } }
+  function oppName() { var i = Online.info(); return (i && i.oppName) || '對手'; }
+  function short(side) {
+    if (ui.mode === 'online') return side === ui.me ? '你' : oppName();
+    return side === 'A' ? '甲' : '乙';
+  }
   function fullName(side) {
+    if (ui.mode === 'online') {
+      if (side !== ui.me) return oppName();
+      var n = myName();
+      return n ? n + '（你）' : '你';
+    }
     if (ui.mode === 'ai') return side === 'A' ? '甲（你）' : '乙（電腦·' + LEVEL_NAMES[ui.level] + '）';
     return short(side);
   }
   function horseLabel(side, i) { return short(side) + ' ' + (i + 1) + '號'; }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
+  function showScreen(id) {
+    ['#menu', '#online', '#game'].forEach(function (x) { $(x).classList.toggle('hidden', x !== id); });
+    $('#btnMenu').classList.toggle('hidden', id !== '#game');
+    if (id !== '#game') $('#roundLabel').textContent = '';
+  }
+
   // ---------------- 流程 ----------------
   function startGame(kind) {
+    if (Online.active()) leaveRoom(true);
     ui.mode = kind === 'pvp' ? 'pvp' : 'ai';
     ui.level = ui.mode === 'ai' ? kind.slice(3) : null;
+    ui.me = 'A';
     ui.state = E.newGame();
     ui.log = [];
-    $('#menu').classList.add('hidden');
-    $('#game').classList.remove('hidden');
-    $('#btnMenu').classList.remove('hidden');
+    showScreen('#game');
     beginRound();
   }
 
   function beginRound() {
     ui.picks = { A: null, B: null };
-    beginPick('A');
+    beginPick(ui.mode === 'online' ? ui.me : 'A');
   }
 
   function beginPick(side) {
@@ -581,7 +1034,10 @@ var HorseEngine = (function () {
     var own = E.aliveIdx(ui.state, side), tgt = E.aliveIdx(ui.state, E.other(side));
     if (own.length === 1) ui.sel.own = own[0];
     if (tgt.length === 1) ui.sel.target = tgt[0];
-    if (ui.mode === 'pvp') {
+    if (ui.mode === 'online') {
+      ui.phase = ui.state.winner ? 'over' : Online.info().myCommitted ? 'waiting' : 'pick';
+      render();
+    } else if (ui.mode === 'pvp') {
       ui.phase = 'handoff';
       render();
       showHandoff(side);
@@ -593,6 +1049,7 @@ var HorseEngine = (function () {
 
   function restart() {
     closeModal();
+    if (ui.mode === 'online') { Online.requestRematch(); render(); return; }
     startGame(ui.mode === 'pvp' ? 'pvp' : 'ai-' + ui.level);
   }
 
@@ -600,8 +1057,16 @@ var HorseEngine = (function () {
     if (ui.phase === 'over') { restart(); return; }
     if (ui.phase !== 'pick' || ui.sel.own === null || ui.sel.target === null) return;
     var side = ui.chooser;
-    ui.picks[side] = { own: ui.sel.own, target: ui.sel.target };
+    var pick = { own: ui.sel.own, target: ui.sel.target };
     ui.sel = { own: null, target: null };
+    if (ui.mode === 'online') {
+      // 只送出指紋；對方鎖定後才會公開真正的出招
+      ui.phase = 'waiting';
+      render();
+      Online.commit(pick);
+      return;
+    }
+    ui.picks[side] = pick;
     if (ui.mode === 'ai') {
       // 電腦只根據盤面出招，不會看到你的選擇。先顯示「思考中」，再計算。
       ui.phase = 'thinking';
@@ -618,8 +1083,7 @@ var HorseEngine = (function () {
   }
 
   function reveal() {
-    var prev = ui.state;
-    var res = E.resolveRound(prev, ui.picks.A, ui.picks.B);
+    var res = E.resolveRound(ui.state, ui.picks.A, ui.picks.B);
     ui.state = res.state;
     ui.log.push(res.report);
     ui.phase = res.report.winner ? 'over' : 'reveal';
@@ -636,25 +1100,30 @@ var HorseEngine = (function () {
   function toMenu() {
     closeModal();
     ui.phase = 'menu';
-    $('#game').classList.add('hidden');
-    $('#menu').classList.remove('hidden');
-    $('#btnMenu').classList.add('hidden');
-    $('#roundLabel').textContent = '';
+    showScreen('#menu');
   }
 
   // ---------------- 繪畫 ----------------
   function render() {
-    if (!ui.state) return;
-    var st = ui.state;
+    if (!ui.state || $('#game').classList.contains('hidden')) return;
+    var st = ui.state, online = ui.mode === 'online', inf = online ? Online.info() : null;
     $('#roundLabel').textContent = st.winner ? '遊戲結束' : '第 ' + st.round + ' 回合';
-    ['A', 'B'].forEach(function (side) { renderSide(side); });
+    renderSide(ui.me);
+    renderSide(E.other(ui.me));
+    $('#netBanner').classList.toggle('hidden', !(inf && !inf.online));
 
     var picking = ui.phase === 'pick';
     var c = ui.chooser;
-    var prompt = $('#prompt'), selection = $('#selection'), btn = $('#btnConfirm');
+    var prompt = $('#prompt'), selection = $('#selection'), btn = $('#btnConfirm'), opp = $('#oppStatus');
     btn.textContent = '確認出招';
+    opp.textContent = '';
+    opp.className = '';
+    if (inf && (ui.phase === 'pick' || ui.phase === 'waiting')) {
+      opp.textContent = inf.oppCommitted ? oppName() + ' 已出招 ✓' : oppName() + ' 思考中…';
+      if (inf.oppCommitted) opp.className = 'ready';
+    }
     if (picking) {
-      prompt.innerHTML = '<span style="color:var(--' + c + ')">' + esc(fullName(c)) + '</span> 出招：先選自己的馬，再選對手的馬';
+      prompt.innerHTML = '<span style="color:var(--' + view(c) + ')">' + esc(fullName(c)) + '</span> 出招：先選自己的馬，再選對手的馬';
       var parts = [];
       parts.push(ui.sel.own !== null ? '我方 ' + (ui.sel.own + 1) + '號（戰力 ' + st.horses[c][ui.sel.own].power + '）' : '我方：未選');
       parts.push(ui.sel.target !== null ? '對手 ' + (ui.sel.target + 1) + '號（戰力 ' + st.horses[E.other(c)][ui.sel.target].power + '）' : '對手：未選');
@@ -664,12 +1133,18 @@ var HorseEngine = (function () {
     } else if (ui.phase === 'over') {
       prompt.textContent = winnerText(st.winner);
       selection.textContent = '';
-      btn.textContent = '再玩一次';
-      btn.disabled = false;
+      if (inf) {
+        btn.textContent = inf.myRematch ? '等待對手接受…' : inf.oppRematch ? '接受再玩一局' : '再玩一局';
+        btn.disabled = inf.myRematch;
+      } else {
+        btn.textContent = '再玩一次';
+        btn.disabled = false;
+      }
       btn.classList.remove('hidden');
     } else {
       prompt.textContent = ui.phase === 'handoff' ? '等待 ' + fullName(c) + ' 出招…'
-        : ui.phase === 'thinking' ? '電腦思考中…' : '揭曉中…';
+        : ui.phase === 'thinking' ? '電腦思考中…'
+        : ui.phase === 'waiting' ? '已出招，等待' + oppName() + '…' : '揭曉中…';
       selection.textContent = '';
       btn.disabled = true;
       btn.classList.remove('hidden');
@@ -678,18 +1153,18 @@ var HorseEngine = (function () {
   }
 
   function renderSide(side) {
-    var st = ui.state;
-    var root = side === 'A' ? $('#sideA') : $('#sideB');
+    var st = ui.state, v = view(side);
+    var root = v === 'A' ? $('#sideA') : $('#sideB');
     var alive = E.aliveIdx(st, side).length;
     root.querySelector('.side-name').innerHTML = '<span class="dot"></span>' + esc(fullName(side));
     root.querySelector('.side-count').textContent = '存活 ' + alive + ' / 5';
     var picking = ui.phase === 'pick';
     var isOwn = side === ui.chooser;
-    root.classList.toggle('turn-' + side, picking && isOwn);
-    root.classList.remove('turn-' + E.other(side));
+    root.classList.toggle('turn-A', picking && isOwn && v === 'A');
+    root.classList.toggle('turn-B', picking && isOwn && v === 'B');
 
     var html = st.horses[side].map(function (h, i) {
-      var cls = ['card', side];
+      var cls = ['card', v];
       var selectable = picking && h.alive;
       if (!h.alive) cls.push('dead');
       if (selectable) cls.push('selectable');
@@ -717,6 +1192,7 @@ var HorseEngine = (function () {
 
   function winnerText(w) {
     if (w === 'draw') return '雙方同歸於盡 — 和局！';
+    if (ui.mode === 'online') return w === ui.me ? '你勝出了！' : oppName() + ' 勝出！';
     if (ui.mode === 'ai') return w === 'A' ? '你勝出了！' : '電腦勝出！';
     return short(w) + ' 勝出！';
   }
@@ -736,14 +1212,14 @@ var HorseEngine = (function () {
     var o = short(E.other(side));
     openModal(
       '<div class="handoff">' +
-      '<p class="big" style="color:var(--' + side + ')">輪到 ' + short(side) + ' 出招</p>' +
+      '<p class="big" style="color:var(--' + view(side) + ')">輪到 ' + short(side) + ' 出招</p>' +
       '<p>請把裝置交給 ' + short(side) + '，' + o + ' 請勿偷看。</p>' +
       '<div class="actions"><button class="btn primary" type="button" data-act="ready" data-focus>' + short(side) + ' 準備好了</button></div>' +
       '</div>', true);
   }
 
   function chip(side, h) {
-    return '<span class="chip ' + side + '">' + short(side) + ' ' + (h.idx + 1) + '號 <small>(' + h.power + ')</small></span>';
+    return '<span class="chip ' + view(side) + '">' + esc(short(side)) + ' ' + (h.idx + 1) + '號 <small>(' + h.power + ')</small></span>';
   }
 
   function teamHTML(side, team) {
@@ -751,52 +1227,56 @@ var HorseEngine = (function () {
   }
 
   function duelEffects(d) {
-    if (d.result === 'tie') {
-      var all = d.A.map(function (h) { return horseLabel('A', h.idx); })
-        .concat(d.B.map(function (h) { return horseLabel('B', h.idx); }));
-      return '平手：' + all.join('、') + ' 全部陣亡';
-    }
+    var me = ui.me, op = E.other(me);
+    function names(side) { return d[side].map(function (h) { return esc(horseLabel(side, h.idx)); }); }
+    if (d.result === 'tie') return '平手：' + names(me).concat(names(op)).join('、') + ' 全部陣亡';
     var w = d.result, l = E.other(w);
-    return d[l].map(function (h) { return horseLabel(l, h.idx); }).join('、') + ' 陣亡；' +
-      d[w].map(function (h) { return horseLabel(w, h.idx); }).join('、') + ' 戰力 -1';
+    return names(l).join('、') + ' 陣亡；' + names(w).join('、') + ' 戰力 -1';
   }
 
   function duelResultText(d) {
     if (d.result === 'tie') return '<span class="tie">平手</span>';
-    return '<span class="win-' + d.result + '">' + short(d.result) + ' 勝</span>';
+    return '<span class="win-' + view(d.result) + '">' + esc(short(d.result)) + ' 勝</span>';
   }
+
+  function sumOf(d, side) { return side === 'A' ? d.sumA : d.sumB; }
 
   function showReveal(rep) {
     var cs = CASES[rep.caseType];
-    var pA = rep.picks.A, pB = rep.picks.B;
+    var me = ui.me, op = E.other(me);
+    function pickRow(side) {
+      var p = rep.picks[side];
+      return '<div class="pick-row ' + view(side) + '"><b>' + esc(fullName(side)) + '</b>：' + (p.own + 1) +
+        '號 → 對 ' + esc(short(E.other(side))) + ' ' + (p.target + 1) + '號</div>';
+    }
     var html = '<h2 class="serif">第 ' + rep.round + ' 回合 · 揭曉</h2>' +
-      '<div class="picks">' +
-      '<div class="pick-row A"><b>' + esc(fullName('A')) + '</b>：' + (pA.own + 1) + '號 → 對 乙 ' + (pA.target + 1) + '號</div>' +
-      '<div class="pick-row B"><b>' + esc(fullName('B')) + '</b>：' + (pB.own + 1) + '號 → 對 甲 ' + (pB.target + 1) + '號</div>' +
-      '</div>' +
+      '<div class="picks">' + pickRow(me) + pickRow(op) + '</div>' +
       '<div class="case-badge serif">' + cs.title + '</div><p class="case-desc">' + cs.desc + '</p>';
     rep.duels.forEach(function (d) {
       // 勝方色條由自己那邊彈出並填滿；平手時雙方各填一半
       var fill = d.result === 'tie'
         ? '<div class="fill half A"></div><div class="fill half B"></div>'
-        : '<div class="fill ' + d.result + '"></div>';
+        : '<div class="fill ' + view(d.result) + '"></div>';
       html += '<div class="duel' + (d.result === 'tie' ? '' : ' decisive') + '">' + fill +
-        '<div class="duel-line"><div class="team">' + teamHTML('A', d.A) + '</div>' +
-        '<div class="vs">VS<span class="sums">' + d.sumA + ' : ' + d.sumB + '</span></div>' +
-        '<div class="team right">' + teamHTML('B', d.B) + '</div></div>' +
+        '<div class="duel-line"><div class="team">' + teamHTML(me, d[me]) + '</div>' +
+        '<div class="vs">VS<span class="sums">' + sumOf(d, me) + ' : ' + sumOf(d, op) + '</span></div>' +
+        '<div class="team right">' + teamHTML(op, d[op]) + '</div></div>' +
         '<div class="duel-result">' + duelResultText(d) + '</div>' +
         '<div class="duel-effects">' + duelEffects(d) + '</div></div>';
     });
     var rec = [];
-    ['A', 'B'].forEach(function (side) {
-      rep.recovered[side].forEach(function (i) { rec.push(horseLabel(side, i)); });
+    [me, op].forEach(function (side) {
+      rep.recovered[side].forEach(function (i) { rec.push(esc(horseLabel(side, i))); });
     });
     if (rec.length) html += '<div class="recover">休息回復 +1：' + rec.join('、') + '</div>';
     if (rep.winner) {
-      html += '<div class="gameover serif">' + winnerText(rep.winner) + '</div>' +
-        '<div class="actions"><button class="btn primary" type="button" data-act="again" data-focus>再玩一次</button>' +
+      var inf = ui.mode === 'online' ? Online.info() : null;
+      var again = inf ? (inf.oppRematch ? '接受再玩一局' : '再玩一局') : '再玩一次';
+      html += '<div class="gameover serif">' + esc(winnerText(rep.winner)) + '</div>' +
+        '<div class="actions"><button class="btn primary" type="button" data-act="again" data-focus>' + again + '</button>' +
         '<button class="btn" type="button" data-act="close">查看盤面</button>' +
-        '<button class="btn" type="button" data-act="menu">返回選單</button></div>';
+        (inf ? '<button class="btn" type="button" data-act="leave">離開房間</button>'
+             : '<button class="btn" type="button" data-act="menu">返回選單</button>') + '</div>';
     } else {
       html += '<div class="actions"><button class="btn primary" type="button" data-act="next" data-focus>下一回合</button></div>';
     }
@@ -831,18 +1311,206 @@ var HorseEngine = (function () {
   function renderLog() {
     var ol = $('#log');
     if (!ui.log.length) { ol.innerHTML = '<li class="empty">尚未開戰。</li>'; return; }
+    var me = ui.me, op = E.other(me);
+    var nMe = esc(short(me)), nOp = esc(short(op));
     ol.innerHTML = ui.log.map(function (rep) {
-      var pA = rep.picks.A, pB = rep.picks.B;
+      var pm = rep.picks[me], po = rep.picks[op];
       var lines = ['<b>第 ' + rep.round + ' 回合</b>（' + CASES[rep.caseType].title.split('：')[1] + '）',
-        '甲 ' + (pA.own + 1) + '號→乙 ' + (pA.target + 1) + '號；乙 ' + (pB.own + 1) + '號→甲 ' + (pB.target + 1) + '號'];
+        nMe + ' ' + (pm.own + 1) + '號→' + nOp + ' ' + (pm.target + 1) + '號；' +
+        nOp + ' ' + (po.own + 1) + '號→' + nMe + ' ' + (po.target + 1) + '號'];
       rep.duels.forEach(function (d) {
-        var a = d.A.map(function (h) { return (h.idx + 1) + '號(' + h.power + ')'; }).join('+');
-        var b = d.B.map(function (h) { return (h.idx + 1) + '號(' + h.power + ')'; }).join('+');
-        lines.push('甲 ' + a + ' vs 乙 ' + b + ' → ' + (d.result === 'tie' ? '平手' : short(d.result) + ' 勝'));
+        function team(side) { return d[side].map(function (h) { return (h.idx + 1) + '號(' + h.power + ')'; }).join('+'); }
+        lines.push(nMe + ' ' + team(me) + ' vs ' + nOp + ' ' + team(op) + ' → ' +
+          (d.result === 'tie' ? '平手' : esc(short(d.result)) + ' 勝'));
       });
-      if (rep.winner) lines.push('<b>' + winnerText(rep.winner) + '</b>');
+      if (rep.winner) lines.push('<b>' + esc(winnerText(rep.winner)) + '</b>');
       return '<li>' + lines.join('<br>') + '</li>';
     }).reverse().join('');
+  }
+
+  // ---------------- 網上對戰 ----------------
+  var LOBBY_TEXT = {
+    waiting: '房間已建立，等待朋友加入…',
+    reclaiming: '正在重新開啟房間…',
+    'host-offline': '找不到房間，房主可能已離線。自動重試中…',
+    server: '連線配對伺服器失敗，自動重試中…'
+  };
+
+  var onlineHooks = {
+    onStart: function () { enterOnlineGame(); },
+    onRound: function (rep) {
+      if (ui.mode !== 'online') return;
+      syncState();
+      ui.phase = rep.winner ? 'over' : 'reveal';
+      render();
+      showReveal(rep);
+    },
+    onSync: function () {
+      if (ui.mode !== 'online') return;
+      syncState();
+      if (ui.phase === 'reveal') render(); else { closeModal(); beginRound(); }
+    },
+    onNewGame: function () {
+      if (ui.mode !== 'online') return;
+      ui.invited = false;
+      syncState();
+      closeModal();
+      beginRound();
+    },
+    onChange: function () {
+      if (ui.mode !== 'online') return;
+      syncState();
+      checkInvite();
+      render();
+    },
+    onNet: function () { render(); },
+    onLobby: function (st) {
+      if (!$('#online').classList.contains('hidden')) $('#lobbyMsg').textContent = LOBBY_TEXT[st] || '';
+    },
+    onCode: function (code) { setHash(code); $('#roomCode').textContent = code; },
+    onOppLeft: function () {
+      openModal('<div class="handoff"><p class="big">' + esc(oppName()) + ' 已離開房間</p>' +
+        '<div class="actions"><button class="btn primary" type="button" data-act="leave" data-focus>返回選單</button></div></div>', false);
+    },
+    onCheat: function () {
+      openModal('<div class="handoff"><p class="big">對局無法繼續</p>' +
+        '<p>對手公開的出招和他先前鎖定的不符。</p>' +
+        '<div class="actions"><button class="btn primary" type="button" data-act="leave" data-focus>離開房間</button></div></div>', false);
+    },
+    onFatal: function (msg) {
+      leaveRoom(false);
+      showLobby('home');
+      $('#lobbyMsg').textContent = msg;
+    }
+  };
+
+  function syncState() {
+    var inf = Online.info();
+    if (!inf) return;
+    ui.state = inf.state;
+    ui.log = inf.log;
+  }
+
+  function enterOnlineGame() {
+    var inf = Online.info();
+    ui.mode = 'online';
+    ui.level = null;
+    ui.me = inf.side;
+    ui.invited = false;
+    syncState();
+    closeModal();
+    showScreen('#game');
+    beginRound();
+  }
+
+  function checkInvite() {
+    var inf = Online.info();
+    if (ui.phase !== 'over' || !inf || !inf.oppRematch || inf.myRematch || ui.invited) return;
+    ui.invited = true;
+    openModal('<div class="handoff"><p class="big">' + esc(oppName()) + ' 想再玩一局</p>' +
+      '<div class="actions"><button class="btn primary" type="button" data-act="again" data-focus>接受</button>' +
+      '<button class="btn" type="button" data-act="close">稍後</button></div></div>', false);
+  }
+
+  function leaveRoom(notify) {
+    Online.leave(notify);
+    clearHash();
+    if (ui.mode === 'online') ui.mode = null;
+  }
+
+  function shareLink(code) { return location.href.split('#')[0] + '#room=' + code; }
+  function setHash(code) { history.replaceState(null, '', '#room=' + code); }
+  function clearHash() { if (location.hash) history.replaceState(null, '', location.pathname + location.search); }
+  function roomFromHash() { var m = /room=([A-Za-z0-9]+)/.exec(location.hash); return m ? Online.normCode(m[1]) : null; }
+
+  function showLobby(mode, code) {
+    closeModal();
+    showScreen('#online');
+    $('#nameInput').value = myName();
+    $('#nameField').classList.toggle('hidden', mode === 'wait' || mode === 'connecting');
+    $('#lobbyHome').classList.toggle('hidden', mode !== 'home');
+    $('#lobbyJoin').classList.toggle('hidden', mode !== 'join' && mode !== 'connecting');
+    $('#lobbyWait').classList.toggle('hidden', mode !== 'wait');
+    $('#btnShare').classList.toggle('hidden', !navigator.share);
+    $('#lobbyMsg').textContent = '';
+    if (mode === 'join' || mode === 'connecting') {
+      $('#joinCode').textContent = code;
+      $('#btnJoin2').disabled = mode === 'connecting';
+      if (mode === 'connecting') $('#lobbyMsg').textContent = '正在連線…';
+    }
+    if (mode === 'wait') {
+      $('#roomCode').textContent = code;
+      $('#lobbyMsg').textContent = '正在建立房間…';
+    }
+  }
+
+  function saveName() {
+    try { localStorage.setItem('horse-name', $('#nameInput').value.trim().slice(0, 12)); } catch (e) {}
+  }
+
+  function withPeer(cb) {
+    if (!window.crypto || !crypto.subtle) {
+      $('#lobbyMsg').textContent = '網上對戰需要透過 https 網址開啟。';
+      return;
+    }
+    if (window.Peer) { cb(); return; }
+    $('#lobbyMsg').textContent = '正在載入…';
+    var sc = document.createElement('script');
+    sc.src = 'vendor/peerjs.min.js';
+    sc.onload = function () { if (window.Peer) cb(); else $('#lobbyMsg').textContent = '無法載入網上對戰元件。'; };
+    sc.onerror = function () { $('#lobbyMsg').textContent = '無法載入網上對戰元件。'; };
+    document.head.appendChild(sc);
+  }
+
+  function createRoom() {
+    saveName();
+    withPeer(function () {
+      var code = Online.create(myName(), onlineHooks);
+      setHash(code);
+      showLobby('wait', code);
+    });
+  }
+
+  function joinRoom(code) {
+    code = Online.normCode(code);
+    if (code.length !== 5) { $('#lobbyMsg').textContent = '請輸入 5 位房間碼。'; return; }
+    if (!$('#online').classList.contains('hidden') && !$('#nameField').classList.contains('hidden')) saveName();
+    withPeer(function () {
+      Online.join(code, myName(), onlineHooks);
+      setHash(code);
+      var inf = Online.info();
+      if (inf.started) enterOnlineGame();
+      else if (inf.role === 'host') showLobby('wait', code);
+      else showLobby('connecting', code);
+    });
+  }
+
+  function checkHash() {
+    var code = roomFromHash();
+    if (!code) return;
+    var inf = Online.info();
+    if (inf && inf.code === code) return;
+    if (Online.hasSaved(code)) joinRoom(code);
+    else showLobby('join', code);
+  }
+
+  function copyLink() {
+    var link = shareLink(Online.info() ? Online.info().code : '');
+    var done = function () { $('#lobbyMsg').textContent = '已複製連結，傳給朋友吧！'; };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(link).then(done, function () { window.prompt('複製這條連結：', link); });
+    } else window.prompt('複製這條連結：', link);
+  }
+
+  function shareRoom() {
+    var inf = Online.info();
+    if (!inf || !navigator.share) return;
+    navigator.share({ title: '孫臏賽馬', text: '來和我玩孫臏賽馬！房間碼：' + inf.code, url: shareLink(inf.code) })
+      .catch(function () {});
+  }
+
+  function confirmLeave() {
+    if (confirm('離開房間？對局會結束。')) { leaveRoom(true); toMenu(); }
   }
 
   // ---------------- 隱藏的完美級：連按標題 5 次 ----------------
@@ -854,7 +1522,7 @@ var HorseEngine = (function () {
     if (titleClicks >= 5) { titleClicks = 0; unlockPerfect(); }
   }
   function unlockPerfect() {
-    var inGame = ui.phase !== 'menu' && ui.phase !== 'over';
+    var inGame = (ui.phase !== 'menu' && ui.phase !== 'over') || Online.active();
     if (inGame && !confirm('進入完美級？目前的對局會放棄。')) return;
     loadPerfect(function (ok) {
       if (!ok) { alert('無法載入完美策略檔（perfect.js）。'); return; }
@@ -886,6 +1554,7 @@ var HorseEngine = (function () {
       else if (a === 'next') nextRound();
       else if (a === 'again') restart();
       else if (a === 'menu') toMenu();
+      else if (a === 'leave') { leaveRoom(true); toMenu(); }
       else if (a === 'close') closeModal();
       return;
     }
@@ -899,8 +1568,21 @@ var HorseEngine = (function () {
   });
   $('#btnRules2').addEventListener('click', showRules);
   $('#btnMenu').addEventListener('click', function () {
+    if (ui.mode === 'online') { confirmLeave(); return; }
     if (ui.phase === 'over' || confirm('放棄目前對局，返回選單？')) toMenu();
   });
+  $('#btnOnline').addEventListener('click', function () { showLobby('home'); });
+  $('#btnCreate').addEventListener('click', createRoom);
+  $('#btnJoin').addEventListener('click', function () { joinRoom($('#codeInput').value); });
+  $('#codeInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') joinRoom($('#codeInput').value); });
+  $('#btnJoin2').addEventListener('click', function () { joinRoom($('#joinCode').textContent); });
+  $('#btnCopy').addEventListener('click', copyLink);
+  $('#btnShare').addEventListener('click', shareRoom);
+  $('#btnLobbyBack').addEventListener('click', function () { if (Online.active()) leaveRoom(true); else clearHash(); toMenu(); });
+  $('#btnLeave').addEventListener('click', confirmLeave);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) Online.wake(); });
+  window.addEventListener('hashchange', checkHash);
+  checkHash();
 })();
 </script>
 </body>
