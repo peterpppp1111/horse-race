@@ -11,10 +11,11 @@
     --ink: #2b2620;
     --muted: #6f665a;
     --line: #cfc4ae;
-    --A: #b8322a;       /* 甲：朱 */
-    --A-soft: #f3d9d4;
-    --B: #2c4a7a;       /* 乙：靛 */
-    --B-soft: #d6e0ef;
+    --red: #b8322a;     /* 朱：印章、困難按鈕 */
+    --A: #2c4a7a;       /* 甲（玩家）：靛藍 */
+    --A-soft: #d6e0ef;
+    --B: #b8322a;       /* 乙（對手）：朱紅 */
+    --B-soft: #f3d9d4;
     --gold: #a87a1c;
     --ok: #3f7a3a;
     --radius: 12px;
@@ -41,7 +42,7 @@
   header h1 { margin: 0; font-size: 1.35rem; letter-spacing: .15em; }
   .secret-title { -webkit-user-select: none; user-select: none; }
   header h1 .seal {
-    display: inline-block; background: var(--A); color: #fff; font-size: .7rem;
+    display: inline-block; background: var(--red); color: #fff; font-size: .7rem;
     padding: 1px 5px; border-radius: 3px; margin-left: 6px; letter-spacing: .05em; vertical-align: middle;
   }
   .hdr-right { display: flex; align-items: center; gap: 6px; }
@@ -64,7 +65,7 @@
   }
   .btn:active { transform: translateY(1px); }
   .btn.primary { background: var(--ink); color: var(--paper); }
-  .btn.red { background: var(--A); border-color: var(--A); color: #fff; }
+  .btn.red { background: var(--red); border-color: var(--red); color: #fff; }
   .btn.master { background: var(--gold); border-color: #7d5a12; color: #fff; }
   .btn:disabled { opacity: .35; cursor: not-allowed; }
   .menu-note { color: var(--muted); font-size: .85rem; margin-top: 22px; }
@@ -90,8 +91,8 @@
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
     transition: transform .1s ease, box-shadow .15s, border-color .15s;
   }
-  .card.A { border-color: #e2b8b1; }
-  .card.B { border-color: #b4c3dc; }
+  .card.A { border-color: #b4c3dc; }
+  .card.B { border-color: #e2b8b1; }
   .card .num { font-size: .8rem; color: var(--muted); }
   .card .pow { font-size: 2rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
   .card.A .pow { color: var(--A); }
